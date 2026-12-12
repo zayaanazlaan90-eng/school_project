@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AlgeBuild - From Algebra to Architecture</title>
     <link rel="stylesheet" href="style.css">
-    <!-- Google Fonts & Lucide Icons for crisp UI elements -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
 </head>
@@ -39,7 +38,7 @@
 
     <!-- Main Content Container -->
     <main class="container">
-        
+
         <!-- Hero Section -->
         <section class="hero">
             <div class="hero-content">
@@ -61,11 +60,8 @@
             <!-- Hero Architectural Visual & Math Overlay -->
             <div class="hero-visual">
                 <span class="floating-equation">y = x²</span>
-                <div class="wireframe-cube"></div>
                 <div class="neon-ring"></div>
-                <!-- Replace src with your high-res hero building render -->
                 <img src="https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1200&q=80" alt="Modern Futuristic Architecture" class="hero-building-img">
-                <div class="water-reflection"></div>
             </div>
         </section>
 
@@ -108,110 +104,6 @@
             </div>
         </section>
 
-        <!-- Interactive Studio Dashboard -->
-        <section class="studio-workspace">
-            
-            <!-- Left Panel: Controls -->
-            <div class="studio-panel controls-panel">
-                <div class="panel-header">
-                    <i data-lucide="sparkles" class="highlight"></i>
-                    <span>Your Equation</span>
-                </div>
-
-                <div class="equation-input-wrapper">
-                    <input type="text" id="equationInput" value="y = x² + 2x + 1" aria-label="Mathematical Equation">
-                </div>
-
-                <div class="options-group">
-                    <span class="options-label">Options</span>
-                    <label class="checkbox-container">
-                        <input type="checkbox" checked>
-                        <span class="checkmark"></span>
-                        Show Steps
-                    </label>
-                    <label class="checkbox-container">
-                        <input type="checkbox" checked>
-                        <span class="checkmark"></span>
-                        Enable Rotation
-                    </label>
-                    <label class="checkbox-container">
-                        <input type="checkbox">
-                        <span class="checkmark"></span>
-                        Realistic Materials
-                    </label>
-                </div>
-
-                <button class="btn-primary btn-full" id="generateBtn">
-                    <i data-lucide="wand-2"></i> Generate Building
-                </button>
-            </div>
-
-            <!-- Center Panel: 3D Viewport -->
-            <div class="studio-viewport">
-                <!-- Replace src with your parabolic arch building render -->
-                <img src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80" alt="Parabolic Arch Building" class="viewport-img">
-                
-                <div class="viewport-top-controls">
-                    <button class="icon-btn" title="3D View"><i data-lucide="box"></i></button>
-                    <button class="icon-btn" title="Fullscreen"><i data-lucide="maximize"></i></button>
-                    <button class="icon-btn" title="VR Mode"><i data-lucide="glasses"></i></button>
-                </div>
-
-                <button class="icon-btn target-btn" title="Recenter Camera">
-                    <i data-lucide="crosshair"></i>
-                </button>
-            </div>
-
-            <!-- Right Panel: Structure Details & Math Insight -->
-            <div class="studio-panel details-panel">
-                <div class="panel-header">
-                    <i data-lucide="landmark" class="highlight"></i>
-                    <span>Structure Details</span>
-                </div>
-
-                <ul class="specs-list">
-                    <li>
-                        <span class="spec-label">Equation Type:</span>
-                        <span class="spec-value">Quadratic Function</span>
-                    </li>
-                    <li>
-                        <span class="spec-label">Key Feature:</span>
-                        <span class="spec-value">Parabolic Arch</span>
-                    </li>
-                    <li>
-                        <span class="spec-label">Height:</span>
-                        <span class="spec-value">12.5 m</span>
-                    </li>
-                    <li>
-                        <span class="spec-label">Width:</span>
-                        <span class="spec-value">24.0 m</span>
-                    </li>
-                </ul>
-
-                <div class="divider"></div>
-
-                <div class="insight-section">
-                    <div class="panel-header">
-                        <i data-lucide="lightbulb" class="yellow-icon"></i>
-                        <span>Mathematical Insight</span>
-                    </div>
-                    <div class="insight-content">
-                        <p>A quadratic equation creates a perfect arch structure.</p>
-                        <!-- Mini SVG Parabola Graph -->
-                        <svg class="parabola-graph" viewBox="0 0 100 80">
-                            <!-- Axes -->
-                            <line x1="10" y1="70" x2="90" y2="70" stroke="#475569" stroke-width="1.5"/>
-                            <line x1="50" y1="10" x2="50" y2="75" stroke="#475569" stroke-width="1.5"/>
-                            <text x="92" y="73" fill="#94a3b8" font-size="9">x</text>
-                            <text x="47" y="8" fill="#94a3b8" font-size="9">y</text>
-                            <!-- Glowing Parabola Curve -->
-                            <path d="M 20 70 Q 50 -10 80 70" fill="none" stroke="#00d2ff" stroke-width="2.5" stroke-linecap="round"/>
-                        </svg>
-                    </div>
-                </div>
-            </div>
-
-        </section>
     </main>
 
     <!-- Footer -->
@@ -224,7 +116,6 @@
             <span class="dot">•</span>
             <span>Build</span>
         </div>
-        <div class="city-skyline"></div>
     </footer>
 
     <script src="app.js"></script>
