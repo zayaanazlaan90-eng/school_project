@@ -81,19 +81,19 @@
 <body class="checker-page">
 
     <header class="navbar">
-        <div class="logo">
+        <a href="index.html" class="logo" aria-label="AlgeBuild Home">
             <div class="logo-icon">
                 <i data-lucide="box"></i>
             </div>
             <span class="logo-text">Alge<span class="highlight">Build</span></span>
-        </div>
+        </a>
 
         <nav class="nav-links" aria-label="Plane Navigation">
             <a href="index.html" class="nav-item"><i data-lucide="home"></i> Home</a>
-            <a href="builder.html" class="nav-item active"><i data-lucide="grid"></i> Plane</a>
+            <a href="builder.html" class="nav-item active" aria-current="page"><i data-lucide="grid"></i> Plane</a>
         </nav>
 
-        <a href="index.html" class="btn-secondary">
+        <a href="index.html" id="backToHomeBtn" class="btn-secondary">
             <i data-lucide="arrow-left"></i> Back to Home
         </a>
     </header>
@@ -162,7 +162,6 @@
                 }
             }
 
-            // Grid borders across the full width and height
             ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
             ctx.lineWidth = 1;
 
@@ -182,7 +181,6 @@
                 ctx.stroke();
             }
 
-            // Snap center X and Y reference axes to grid intersections
             const centerCol = Math.round((width / 2) / squareSize);
             const centerRow = Math.round((height / 2) / squareSize);
             const centerX = centerCol * squareSize + 0.5;
