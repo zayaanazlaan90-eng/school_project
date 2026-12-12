@@ -1,13 +1,22 @@
+// app.js
 document.addEventListener("DOMContentLoaded", () => {
-    const startBtn = document.getElementById("start-btn");
+    // Select all primary buttons ("Start Building" in navbar and hero)
+    const startButtons = document.querySelectorAll(".btn-primary");
 
-    if (startBtn) {
-        startBtn.addEventListener("click", () => {
-            // Opens the page in the same tab
+    startButtons.forEach((button) => {
+        button.addEventListener("click", (event) => {
+            event.preventDefault();
+            // Redirect to the new plane/builder page
             window.location.href = "builder.html";
+        });
+    });
 
-            // Use this instead if you want it to open in a brand new tab:
-            // window.open("builder.html", "_blank");
+    // Optional: Handle "Explore Examples" button if needed
+    const exploreBtn = document.querySelector(".btn-secondary");
+    if (exploreBtn) {
+        exploreBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            window.location.href = "builder.html?mode=examples";
         });
     }
 });

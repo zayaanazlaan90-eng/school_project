@@ -8,7 +8,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
 </head>
-<body>
+<body id="top">
 
     <!-- Background Decorative Grid & Glows -->
     <div class="bg-grid"></div>
@@ -17,30 +17,30 @@
 
     <!-- Navigation Bar -->
     <header class="navbar">
-        <div class="logo">
+        <a href="index.html" class="logo" aria-label="AlgeBuild Home">
             <div class="logo-icon">
                 <i data-lucide="box"></i>
             </div>
             <span class="logo-text">Alge<span class="highlight">Build</span></span>
-        </div>
+        </a>
 
-        <nav class="nav-links">
-            <a href="#" class="nav-item active"><i data-lucide="home"></i> Home</a>
-            <a href="#" class="nav-item"><i data-lucide="compass"></i> Explore</a>
-            <a href="#" class="nav-item"><i data-lucide="info"></i> About</a>
-            <a href="#" class="nav-item"><i data-lucide="book-open"></i> Resources</a>
+        <nav class="nav-links" aria-label="Primary Navigation">
+            <a href="index.html" class="nav-item active" aria-current="page"><i data-lucide="home"></i> Home</a>
+            <a href="builder.html" class="nav-item"><i data-lucide="compass"></i> Explore</a>
+            <a href="#top" class="nav-item"><i data-lucide="info"></i> About</a>
+            <a href="#footer" class="nav-item"><i data-lucide="book-open"></i> Resources</a>
         </nav>
 
-        <button class="btn-primary">
+        <a href="builder.html" class="btn-primary">
             Start Building
-        </button>
+        </a>
     </header>
 
     <!-- Main Content Container -->
     <main class="container">
 
         <!-- Hero Section -->
-        <section class="hero">
+        <section class="hero" id="home">
             <div class="hero-content">
                 <div class="hero-accent-line"></div>
                 <div class="hero-text">
@@ -50,9 +50,9 @@
 
                     <div class="hero-actions-columns">
                         <div class="hero-action-col">
-                            <button class="btn-primary btn-lg">
+                            <a href="builder.html" class="btn-primary btn-lg">
                                 <i data-lucide="play" class="fill-icon"></i> Start Building
-                            </button>
+                            </a>
                             <div class="hero-sub-box">
                                 <span class="sub-box-title">Live Equation Builder</span>
                                 <span class="sub-box-text">Type formulas like <code>y = x² + 2x + 1</code></span>
@@ -60,9 +60,9 @@
                         </div>
 
                         <div class="hero-action-col">
-                            <button class="btn-secondary btn-lg">
+                            <a href="builder.html" class="btn-secondary btn-lg">
                                 <i data-lucide="box"></i> Explore Examples
-                            </button>
+                            </a>
                             <div class="hero-sub-box">
                                 <span class="sub-box-title">Preset Arches &amp; Shells</span>
                                 <span class="sub-box-text">Inspect quadratic &amp; parametric models</span>
@@ -82,7 +82,7 @@
     </main>
 
     <!-- Footer -->
-    <footer class="footer">
+    <footer class="footer" id="footer">
         <div class="footer-content">
             <i data-lucide="infinity" class="highlight"></i>
             <span>Explore</span>
@@ -95,7 +95,9 @@
 
     <script src="app.js"></script>
     <script>
-        lucide.createIcons();
+        if (window.lucide) {
+            lucide.createIcons();
+        }
     </script>
 </body>
 </html>
