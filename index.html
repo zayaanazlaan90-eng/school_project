@@ -3,36 +3,27 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AlgeBuild - From Algebra to Architecture</title>
+    <title>AlgeBuild — From Algebra to Architecture</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@latest" defer></script>
 </head>
 <body id="top">
 
     <!-- Background Decorative Grid & Glows -->
-    <div class="bg-grid"></div>
-    <div class="glow-orb orb-top-right"></div>
-    <div class="glow-orb orb-center"></div>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="glow-orb orb-top-right" aria-hidden="true"></div>
+    <div class="glow-orb orb-center" aria-hidden="true"></div>
 
     <!-- Navigation Bar -->
     <header class="navbar">
         <a href="index.html" class="logo" aria-label="AlgeBuild Home">
-            <div class="logo-icon">
+            <span class="logo-icon" aria-hidden="true">
                 <i data-lucide="box"></i>
-            </div>
+            </span>
             <span class="logo-text">Alge<span class="highlight">Build</span></span>
-        </a>
-
-        <nav class="nav-links" aria-label="Primary Navigation">
-            <a href="index.html" class="nav-item active" aria-current="page"><i data-lucide="home"></i> Home</a>
-            <a href="builder.html" class="nav-item"><i data-lucide="compass"></i> Explore</a>
-            <a href="#top" class="nav-item"><i data-lucide="info"></i> About</a>
-            <a href="#footer" class="nav-item"><i data-lucide="book-open"></i> Resources</a>
-        </nav>
-
-        <a href="builder.html" class="btn-primary">
-            Start Building
         </a>
     </header>
 
@@ -40,18 +31,19 @@
     <main class="container">
 
         <!-- Hero Section -->
-        <section class="hero" id="home">
+        <section class="hero" id="home" aria-labelledby="hero-heading">
             <div class="hero-content">
-                <div class="hero-accent-line"></div>
+                <div class="hero-accent-line" aria-hidden="true"></div>
                 <div class="hero-text">
-                    <h1>From Algebra to<br><span class="highlight">Architecture.</span></h1>
+                    <h1 id="hero-heading">From Algebra to<br><span class="highlight">Architecture.</span></h1>
                     <p class="hero-lead">Turn mathematical expressions into stunning 3D structures.</p>
                     <p class="hero-subdesc">Plot parabolas, curves, and spatial functions to generate clean architectural forms, structural arches, and interactive geometry in real time.</p>
 
                     <div class="hero-actions-columns">
                         <div class="hero-action-col">
                             <a href="builder.html" class="btn-primary btn-lg">
-                                <i data-lucide="play" class="fill-icon"></i> Start Building
+                                <i data-lucide="play" class="fill-icon" aria-hidden="true"></i>
+                                <span>Start Building</span>
                             </a>
                             <div class="hero-sub-box">
                                 <span class="sub-box-title">Live Equation Builder</span>
@@ -60,9 +52,6 @@
                         </div>
 
                         <div class="hero-action-col">
-                            <a href="builder.html?mode=examples" class="btn-secondary btn-lg">
-                                <i data-lucide="box"></i> Explore Examples
-                            </a>
                             <div class="hero-sub-box">
                                 <span class="sub-box-title">Preset Arches &amp; Shells</span>
                                 <span class="sub-box-text">Inspect quadratic &amp; parametric models</span>
@@ -73,10 +62,14 @@
             </div>
 
             <!-- Large Upper-Right Hero Visual -->
-            <div class="hero-visual">
-                <span class="floating-equation">y = x²</span>
-                <img src="https://images.unsplash.com/photo-1518005020951-eccb494ad742?auto=format&fit=crop&w=1600&q=90" alt="Modern Geometric Architecture" class="hero-building-img">
-            </div>
+            <figure class="hero-visual">
+                <span class="floating-equation" aria-hidden="true">y = x²</span>
+                <img
+                    src="https://images.unsplash.com/photo-1518005020951-eccb494ad742?auto=format&amp;fit=crop&amp;w=1600&amp;q=90"
+                    alt="Curved modern architectural facade illustrating parabolic geometry"
+                    class="hero-building-img"
+                >
+            </figure>
         </section>
 
     </main>
@@ -84,20 +77,22 @@
     <!-- Footer -->
     <footer class="footer" id="footer">
         <div class="footer-content">
-            <i data-lucide="infinity" class="highlight"></i>
+            <i data-lucide="infinity" class="highlight" aria-hidden="true"></i>
             <span>Explore</span>
-            <span class="dot">•</span>
+            <span class="dot" aria-hidden="true">•</span>
             <span>Calculate</span>
-            <span class="dot">•</span>
+            <span class="dot" aria-hidden="true">•</span>
             <span>Build</span>
         </div>
     </footer>
 
-    <script src="app.js"></script>
+    <script src="app.js" defer></script>
     <script>
-        if (window.lucide) {
-            lucide.createIcons();
-        }
+        document.addEventListener("DOMContentLoaded", () => {
+            if (window.lucide) {
+                window.lucide.createIcons();
+            }
+        });
     </script>
 </body>
 </html>
