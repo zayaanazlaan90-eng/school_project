@@ -3,224 +3,56 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AlgeBuild - Blue Checkerboard Plane</title>
+    <title>AlgeBuild — Blue Checkerboard Plane</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script type="importmap">
-        {
-    "imports": {
-        "three": "./mrdoob-three.js-456a78f/build/three.module.js",
-        "three/addons/": "./mrdoob-three.js-456a78f/examples/jsm/"
-    }
-}
-    </script>
-    <style>
-        .checker-page {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .checker-main {
-            flex: 1;
-            width: 100%;
-            max-width: 1440px;
-            margin: 0 auto;
-            padding: 24px 40px 36px;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .checker-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-            margin-bottom: 16px;
-            flex-wrap: wrap;
-        }
-
-        .checker-title-group h2 {
-            font-size: 1.35rem;
-            font-weight: 800;
-            letter-spacing: -0.3px;
-        }
-
-        .checker-title-group p {
-            font-size: 0.88rem;
-            color: var(--text-muted);
-            margin-top: 2px;
-        }
-
-        .checker-controls {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .checker-frame {
-            flex: 1;
-            min-height: 520px;
-            border-radius: var(--radius-lg);
-            border: 1px solid var(--border-bright);
-            box-shadow: 0 20px 55px rgba(0, 0, 0, 0.55), 0 0 25px rgba(0, 198, 255, 0.14);
-            overflow: hidden;
-            position: relative;
-            background: #05162e;
-        }
-
-        #checkerCanvas {
-            width: 100%;
-            height: 100%;
-            display: block;
-        }
-
-        @media (max-width: 768px) {
-            .checker-main {
-                padding: 18px 16px 28px;
-            }
-            .checker-frame {
-                min-height: 400px;
-            }
-        }
-    </style>
+    <script src="https://unpkg.com/lucide@latest" defer></script>
 </head>
-<body class="checker-page">
+<body id="top">
 
+    <!-- Background Decorative Grid & Glows -->
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="glow-orb orb-top-right" aria-hidden="true"></div>
+    <div class="glow-orb orb-center" aria-hidden="true"></div>
+
+    <!-- Stationary Navigation Bar -->
     <header class="navbar">
         <a href="index.html" class="logo" aria-label="AlgeBuild Home">
-            <div class="logo-icon">
+            <span class="logo-icon" aria-hidden="true">
                 <i data-lucide="box"></i>
-            </div>
+            </span>
             <span class="logo-text">Alge<span class="highlight">Build</span></span>
         </a>
 
-        <nav class="nav-links" aria-label="Plane Navigation">
-            <a href="index.html" class="nav-item"><i data-lucide="home"></i> Home</a>
-            <a href="builder.html" class="nav-item active" aria-current="page"><i data-lucide="grid"></i> Plane</a>
-        </nav>
-
-        <a href="index.html" id="backToHomeBtn" class="btn-secondary">
-            <i data-lucide="arrow-left"></i> Back to Home
+        <a href="index.html" id="back-to-home-btn" class="btn-secondary">
+            <i data-lucide="arrow-left" aria-hidden="true"></i>
+            <span>Back to Home</span>
         </a>
     </header>
 
-    <main class="checker-main">
-        <div class="checker-header">
-            <div class="checker-title-group">
-                <h2>Blue Checkerboard <span class="highlight">Plane</span></h2>
-                <p>Interactive blue checkered plane workspace.</p>
+    <!-- Main Workspace Container -->
+    <main class="container">
+        <section class="plane-workspace" aria-labelledby="plane-heading">
+            <div class="plane-header">
+            
             </div>
 
-            <div class="checker-controls">
-                <button type="button" id="zoomOutBtn" class="btn-secondary">
-                    <i data-lucide="zoom-out"></i> Smaller Squares
-                </button>
-                <button type="button" id="zoomInBtn" class="btn-secondary">
-                    <i data-lucide="zoom-in"></i> Larger Squares
-                </button>
+            <div class="plane-canvas-wrap">
+                <canvas id="plane-canvas" aria-label="Blue checkered coordinate plane"></canvas>
             </div>
-        </div>
-
-        <div class="checker-frame">
-            <canvas id="checkerCanvas"></canvas>
-        </div>
+        </section>
     </main>
 
+    <script src="builder-3d.js" defer></script>
+    <script src="app.js" defer></script>
     <script>
-        if (window.lucide) {
-            lucide.createIcons();
-        }
-
-        const canvas = document.getElementById("checkerCanvas");
-        const ctx = canvas.getContext("2d");
-        const zoomInBtn = document.getElementById("zoomInBtn");
-        const zoomOutBtn = document.getElementById("zoomOutBtn");
-
-        let squareSize = 48;
-
-        function resizeAndDraw() {
-            if (!canvas || !ctx || !canvas.parentElement) return;
-            const rect = canvas.parentElement.getBoundingClientRect();
-            const width = Math.max(1, Math.floor(rect.width));
-            const height = Math.max(1, Math.floor(rect.height));
-            const dpr = window.devicePixelRatio || 1;
-
-            canvas.width = Math.floor(width * dpr);
-            canvas.height = Math.floor(height * dpr);
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            drawCheckerboard(width, height);
-        }
-
-        function drawCheckerboard(width, height) {
-            const cols = Math.ceil(width / squareSize);
-            const rows = Math.ceil(height / squareSize);
-
-            for (let row = 0; row < rows; row++) {
-                for (let col = 0; col < cols; col++) {
-                    const isEven = (row + col) % 2 === 0;
-                    ctx.fillStyle = isEven ? "#0b2a58" : "#14458a";
-                    ctx.fillRect(
-                        col * squareSize,
-                        row * squareSize,
-                        squareSize,
-                        squareSize
-                    );
-                }
+        document.addEventListener("DOMContentLoaded", () => {
+            if (window.lucide) {
+                window.lucide.createIcons();
             }
-
-            ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
-            ctx.lineWidth = 1;
-
-            for (let col = 0; col <= cols; col++) {
-                const x = Math.min(width, col * squareSize) + 0.5;
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, height);
-                ctx.stroke();
-            }
-
-            for (let row = 0; row <= rows; row++) {
-                const y = Math.min(height, row * squareSize) + 0.5;
-                ctx.beginPath();
-                ctx.moveTo(0, y);
-                ctx.lineTo(width, y);
-                ctx.stroke();
-            }
-
-            const centerCol = Math.round((width / 2) / squareSize);
-            const centerRow = Math.round((height / 2) / squareSize);
-            const centerX = centerCol * squareSize + 0.5;
-            const centerY = centerRow * squareSize + 0.5;
-
-            ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
-            ctx.lineWidth = 1.5;
-
-            ctx.beginPath();
-            ctx.moveTo(0, centerY);
-            ctx.lineTo(width, centerY);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(centerX, 0);
-            ctx.lineTo(centerX, height);
-            ctx.stroke();
-        }
-
-        zoomInBtn.addEventListener("click", () => {
-            squareSize = Math.min(120, squareSize + 12);
-            resizeAndDraw();
         });
-
-        zoomOutBtn.addEventListener("click", () => {
-            squareSize = Math.max(20, squareSize - 12);
-            resizeAndDraw();
-        });
-
-        window.addEventListener("resize", resizeAndDraw);
-        resizeAndDraw();
     </script>
-    <script type="module" src="builder-3d.js"></script>
 </body>
 </html>
