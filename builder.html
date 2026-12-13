@@ -87,6 +87,32 @@
                 min-height: 400px;
             }
         }
+/*i amde chage here */
+     
+  canvas[data-engine^="three.js"],
+  .checker-frame canvas {
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  header,
+  nav,
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  .panel,
+  .equations-panel,
+  .hud {
+    position: relative;
+    z-index: 10;
+    pointer-events: auto;
+  }
+</style>
+
+
+
     </style>
 </head>
 <body id="top">
@@ -148,8 +174,7 @@
 
         </section>
     </main>
-
-    <script src="builder-3d.js" defer></script>
+<script type="module" src="builder-3d.js"></script>
     <script src="app.js" defer></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
