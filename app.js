@@ -6,23 +6,43 @@ document.addEventListener("DOMContentLoaded", () => {
             window.location.assign("index.html");
         });
     }
-});
 
-document.addEventListener("DOMContentLoaded", () => {
-  const plotBtn = document.querySelector("#plot-btn, button");
-  const input = document.querySelector("#equation-input, input");
+    const input =
+        document.getElementById("equation-input") ||
+        document.querySelector('input[type="text"], input');
 
-  if (!plotBtn || !input) return;
+    const buttons = Array.from(document.querySelectorAll("button"));
+    const plotBtn =
+        document.getElementById("plot-btn") ||
+        buttons.find((btn) => /plot/i.test(btn.textContent || "")) ||
+        document.querySelector("button");
 
-  plotBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    const equation = input.value.trim();
-    if (!equation) return;
+    if (!plotBtn || !input) return;
 
-    try {
-      window.updateArchitectureBase?.(equation);
-    } catch (err) {
-      console.error("Invalid equation:", err);
+    const form = input.closest("form") || plotBtn.closest("form");
+    if (form) {
+        form.addEventListener("submit", (e) => e.preventDefault());
     }
-  });
+
+    const normalizeEquation = (raw) =>
+        raw
+            .trim()
+            .replace(/^(y|f\(x\))\s*=\s*/i, "")
+            .replace(/\^/g, "**")
+            .replace(/(\d)\s*(x)/gi, "$1*$2")
+            .replace(/\)\s*(x|\()/gi, ")*$1");
+
+    plotBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        const rawEquation = input.value.trim();
+        if (!rawEquation) return;
+
+        const cleaned = normalizeEquation(rawEquation);
+
+        try {
+            window.updateArchitectureBase?.(cleaned);
+        } catch (err) {
+            console.error("Invalid equation:", err);
+        }
+    });
 });

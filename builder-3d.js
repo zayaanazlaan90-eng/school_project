@@ -11,13 +11,12 @@ const camera = new THREE.PerspectiveCamera(
     0.1,
     1000
 );
-camera.position.set(2.5, 2, 3.5);
+camera.position.set(5, 4, 7);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-// Style canvas so it sits cleanly inside .checker-frame
 renderer.domElement.style.position = 'absolute';
 renderer.domElement.style.inset = '0';
 renderer.domElement.style.width = '100%';
@@ -53,47 +52,143 @@ window.addEventListener('resize', () => {
 
 function animate() {
     requestAnimationFrame(animate);
-    cube.rotation.x += 0.008;
-    cube.rotation.y += 0.012;
+    if (cube.visible) {
+        cube.rotation.x += 0.008;
+        cube.rotation.y += 0.012;
+    }
     controls.update();
     renderer.render(scene, camera);
 }
 animate();
 
 let baseMesh;
+let lastDimensions = null;
+let currentMaterialType = 'concrete'; // 'concrete' or 'wood'
 
-function createBaseFromDimensions(width, depth, height = 0.4) {
-  if (baseMesh) {
-    scene.remove(baseMesh);
-    baseMesh.geometry.dispose();
-  }
-
-  const geometry = new THREE.BoxGeometry(width, height, depth);
-  const material = new THREE.MeshStandardMaterial({ color: 0x1d9bf0 });
-  baseMesh = new THREE.Mesh(geometry, material);
-
-  // Sit flush on y = 0
-  baseMesh.position.set(0, height / 2, 0);
-  scene.add(baseMesh);
+function normalizeEquation(expr) {
+    return String(expr || '')
+        .trim()
+        .replace(/^(y|f\(x\))\s*=\s*/i, '')
+        .replace(/\^/g, '**')
+        .replace(/(\d)\s*(x)/gi, '$1*$2')
+        .replace(/\)\s*(x|\()/gi, ')*$1');
 }
 
-window.updateArchitectureBase = function (expr) {
-  // Convert caret power notation like x^2 to JS **
-  const normalized = expr.replace(/\^/g, "**");
+function createProceduralTexture(type) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
 
-  // Sample across x from -5 to 5 to get a span/length from the equation
-  const samples = [];
-  for (let x = -5; x <= 5; x += 1) {
-    const fn = new Function("x", `return (${normalized});`);
-    const val = Number(fn(x));
-    if (Number.isFinite(val)) samples.push(Math.abs(val));
-  }
+    if (type === 'wood') {
+        ctx.fillStyle = '#8b5a2b';
+        ctx.fillRect(0, 0, 256, 256);
 
-  const avg = samples.length
-    ? samples.reduce((a, b) => a + b, 0) / samples.length
-    : 4;
+        for (let y = 0; y < 256; y += 2) {
+            const wave = Math.sin(y * 0.12) * 14;
+            ctx.fillStyle =
+                y % 4 === 0
+                    ? 'rgba(55, 28, 8, 0.24)'
+                    : 'rgba(185, 128, 72, 0.15)';
+            ctx.fillRect(0, y, 256, 1 + (wave > 0 ? 1 : 0));
+        }
+    } else {
+        ctx.fillStyle = '#8e939b';
+        ctx.fillRect(0, 0, 256, 256);
 
-  const length = Math.min(Math.max(avg, 1), 16);
-  const width = Math.min(Math.max(avg * 0.6, 1), 12);
-  createBaseFromDimensions(length, width, 0.5);
+        for (let i = 0; i < 2500; i++) {
+            const x = Math.random() * 256;
+            const y = Math.random() * 256;
+            const shade = Math.random() > 0.5 ? '255,255,255' : '30,35,42';
+            const alpha = (Math.random() * 0.12).toFixed(3);
+            ctx.fillStyle = `rgba(${shade}, ${alpha})`;
+            ctx.fillRect(x, y, 2, 2);
+        }
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(2, 2);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+}
+
+function createBaseFromDimensions(width, depth, height = 0.5, materialType = currentMaterialType) {
+    lastDimensions = { width, depth, height };
+    currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
+
+    if (baseMesh) {
+        scene.remove(baseMesh);
+        baseMesh.geometry.dispose();
+        baseMesh.material.map?.dispose();
+        baseMesh.material.dispose();
+    }
+
+    cube.visible = false;
+
+    const texture = createProceduralTexture(currentMaterialType);
+    const isWood = currentMaterialType === 'wood';
+
+    const baseGeometry = new THREE.BoxGeometry(width, height, depth);
+    const baseMaterial = new THREE.MeshStandardMaterial({
+        map: texture,
+        roughness: isWood ? 0.72 : 0.92,
+        metalness: isWood ? 0.02 : 0.04
+    });
+
+    baseMesh = new THREE.Mesh(baseGeometry, baseMaterial);
+    baseMesh.position.set(0, height / 2, 0);
+    scene.add(baseMesh);
+}
+
+window.setBaseMaterial = function (materialType) {
+    currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
+    if (lastDimensions) {
+        createBaseFromDimensions(
+            lastDimensions.width,
+            lastDimensions.depth,
+            lastDimensions.height,
+            currentMaterialType
+        );
+    }
+};
+
+window.updateArchitectureBase = function (expr, materialType) {
+    if (materialType) {
+        currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
+    }
+
+    const cleaned = normalizeEquation(expr);
+    if (!cleaned) return;
+
+    let fn;
+    try {
+        fn = new Function('x', `return (${cleaned});`);
+    } catch (err) {
+        console.warn('Invalid math equation:', expr);
+        return;
+    }
+
+    const samples = [];
+    for (let x = -5; x <= 5; x += 1) {
+        try {
+            const val = Number(fn(x));
+            if (Number.isFinite(val)) {
+                samples.push(Math.abs(val));
+            }
+        } catch {
+            // Skip invalid sample points
+        }
+    }
+
+    const avg = samples.length
+        ? samples.reduce((sum, v) => sum + v, 0) / samples.length
+        : 4;
+
+    const length = Math.min(Math.max(avg, 1), 16);
+    const width = Math.min(Math.max(avg * 0.6, 1), 12);
+    const height = Math.min(Math.max(avg * 0.12, 0.3), 2.5);
+
+    createBaseFromDimensions(length, width, height, currentMaterialType);
 };
