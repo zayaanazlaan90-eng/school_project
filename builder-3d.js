@@ -11,7 +11,7 @@ const camera = new THREE.PerspectiveCamera(
     0.1,
     1000
 );
-camera.position.set(5, 4, 7);
+camera.position.set(5, 6.2, 2);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
@@ -26,6 +26,8 @@ container.appendChild(renderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.enableZoom = false;
+controls.target.set(0, 1.5, 0);
+controls.update();
 
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
 scene.add(ambientLight);
@@ -40,6 +42,7 @@ const material = new THREE.MeshStandardMaterial({
     roughness: 0.35,
     metalness: 0.2
 });
+
 const cube = new THREE.Mesh(geometry, material);
 scene.add(cube);
 
