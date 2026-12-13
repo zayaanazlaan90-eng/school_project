@@ -25,6 +25,7 @@ container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+controls.enableZoom = false;
 
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
 scene.add(ambientLight);
@@ -90,6 +91,19 @@ function prepareMathExpression(expr) {
         .replace(/\)\s*([a-zA-Z0-9(])/g, ')*$1')
         .replace(/\bx\s*\(/g, 'x*(');
 
+    // Require an equation containing x so plain numbers like "10" are rejected
+    if (!/\bx\b/i.test(cleaned)) {
+        return null;
+    }
+
+    cleaned = cleaned
+        .replace(/\^/g, '**')
+        .replace(/(\d)([eE])([+-]?\d)/g, '$1*10**$3')
+        .replace(/X/g, 'x')
+        .replace(/(\d)\s*([a-zA-Z(])/g, '$1*$2')
+        .replace(/\)\s*([a-zA-Z0-9(])/g, ')*$1')
+        .replace(/\bx\s*\(/g, 'x*(');
+
     // Reject any letters/words other than x and supported math functions/constants
     const remainder = cleaned
         .replace(/\b(sin|cos|tan|sqrt|abs|log|exp|pow|pi|e|x)\b/gi, '')
@@ -105,35 +119,85 @@ function prepareMathExpression(expr) {
         .replace(/\be\b/gi, 'Math.E');
 }
 
-function createProceduralTexture(type) {
+function createProceduralTexture(type = currentMaterialType) {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = 512;
+    canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    if (type === 'wood') {
-        ctx.fillStyle = '#8b5a2b';
-        ctx.fillRect(0, 0, 256, 256);
-
-        for (let y = 0; y < 256; y += 2) {
-            const wave = Math.sin(y * 0.12) * 14;
-            ctx.fillStyle =
-                y % 4 === 0
-                    ? 'rgba(55, 28, 8, 0.24)'
-                    : 'rgba(185, 128, 72, 0.15)';
-            ctx.fillRect(0, y, 256, 1 + (wave > 0 ? 1 : 0));
-        }
-    } else {
+    if (type === 'concrete') {
         ctx.fillStyle = '#8e939b';
-        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        for (let i = 0; i < 2500; i++) {
-            const x = Math.random() * 256;
-            const y = Math.random() * 256;
+        for (let i = 0; i < 4000; i++) {
+            const x = Math.random() * canvas.width;
+            const y = Math.random() * canvas.height;
             const shade = Math.random() > 0.5 ? '255,255,255' : '30,35,42';
             const alpha = (Math.random() * 0.12).toFixed(3);
             ctx.fillStyle = `rgba(${shade}, ${alpha})`;
             ctx.fillRect(x, y, 2, 2);
+        }
+    } else {
+        const plankCount = 12;
+        const plankWidth = canvas.width / plankCount;
+        const plankShades = [
+            '#b86328', '#c46c2d', '#a95820', '#bf6829',
+            '#b15e24', '#c97232', '#ab5a22', '#bd6628'
+        ];
+
+        for (let p = 0; p < plankCount; p++) {
+            const x0 = p * plankWidth;
+            const baseColor = plankShades[p % plankShades.length];
+
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(x0, 0, plankWidth, canvas.height);
+
+            // Subtle vertical grain fibers inside each plank
+            for (let g = 0; g < 26; g++) {
+                const gx = x0 + ((g + 0.5) / 26) * plankWidth + Math.sin(g * 1.7 + p) * 1.5;
+                ctx.beginPath();
+                ctx.strokeStyle =
+                    g % 2 === 0
+                        ? 'rgba(58, 24, 5, 0.14)'
+                        : 'rgba(245, 168, 96, 0.10)';
+                ctx.lineWidth = g % 3 === 0 ? 1.4 : 0.8;
+
+                for (let y = 0; y <= canvas.height; y += 16) {
+                    const wave = Math.sin(y * 0.025 + p * 1.9 + g) * 2.2;
+                    if (y === 0) ctx.moveTo(gx + wave, y);
+                    else ctx.lineTo(gx + wave, y);
+                }
+                ctx.stroke();
+            }
+
+            // Occasional small wood knot along the plank
+            if (p % 2 === 1) {
+                const knotY = ((p * 97) % (canvas.height - 80)) + 40;
+                const knotX = x0 + plankWidth * 0.5;
+
+                ctx.save();
+                ctx.translate(knotX, knotY);
+                ctx.scale(0.55, 1.35);
+
+                for (let r = 12; r >= 3; r -= 3) {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, r, 0, Math.PI * 2);
+                    ctx.strokeStyle =
+                        r <= 5
+                            ? 'rgba(42, 16, 4, 0.55)'
+                            : 'rgba(72, 30, 8, 0.25)';
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+
+            // Dark seam between planks + slight highlight edge
+            ctx.fillStyle = 'rgba(35, 14, 3, 0.65)';
+            ctx.fillRect(x0, 0, 2, canvas.height);
+
+            ctx.fillStyle = 'rgba(255, 195, 130, 0.14)';
+            ctx.fillRect(x0 + 2, 0, 1.5, canvas.height);
         }
     }
 
@@ -185,10 +249,20 @@ window.setBaseMaterial = function (materialType) {
     }
 };
 
-window.updateArchitectureBase = function (expr, materialType) {
-    if (materialType) {
-        currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
+window.setBaseMaterial = function (materialType) {
+    currentMaterialType = materialType === 'concrete' ? 'concrete' : 'wood';
+    if (lastDimensions) {
+        createBaseFromDimensions(
+            lastDimensions.width,
+            lastDimensions.depth,
+            lastDimensions.height,
+            currentMaterialType
+        );
     }
+};
+
+window.updateArchitectureBase = function (expr, materialType) {
+    currentMaterialType = materialType === 'concrete' ? 'concrete' : 'wood';
 
     const jsExpr = prepareMathExpression(expr);
     if (!jsExpr) {
