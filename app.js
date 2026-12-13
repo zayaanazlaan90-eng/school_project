@@ -7,42 +7,38 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    const input =
-        document.getElementById("equation-input") ||
-        document.querySelector('input[type="text"], input');
+    const input = document.getElementById("equation-input");
+    const plotBtn = document.getElementById("plot-equation-btn");
+    const form = document.getElementById("equation-form") || input?.closest("form");
 
-    const buttons = Array.from(document.querySelectorAll("button"));
-    const plotBtn =
-        document.getElementById("plot-btn") ||
-        buttons.find((btn) => /plot/i.test(btn.textContent || "")) ||
-        document.querySelector("button");
-
-    if (!plotBtn || !input) return;
-
-    const form = input.closest("form") || plotBtn.closest("form");
-    if (form) {
-        form.addEventListener("submit", (e) => e.preventDefault());
+    if (!input || !plotBtn) {
+        console.warn("Missing #equation-input or #plot-equation-btn");
+        return;
     }
 
     const normalizeEquation = (raw) =>
-        raw
+        String(raw || "")
             .trim()
             .replace(/^(y|f\(x\))\s*=\s*/i, "")
             .replace(/\^/g, "**")
             .replace(/(\d)\s*(x)/gi, "$1*$2")
             .replace(/\)\s*(x|\()/gi, ")*$1");
 
-    plotBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        const rawEquation = input.value.trim();
-        if (!rawEquation) return;
+    const handlePlot = (e) => {
+        if (e) e.preventDefault();
+        const raw = input.value.trim();
+        if (!raw) return;
 
-        const cleaned = normalizeEquation(rawEquation);
-
-        try {
-            window.updateArchitectureBase?.(cleaned);
-        } catch (err) {
-            console.error("Invalid equation:", err);
+        const cleaned = normalizeEquation(raw);
+        if (typeof window.updateArchitectureBase === "function") {
+            window.updateArchitectureBase(cleaned);
+        } else {
+            console.warn("window.updateArchitectureBase is not available yet");
         }
-    });
+    };
+
+    if (form) {
+        form.addEventListener("submit", handlePlot);
+    }
+    plotBtn.addEventListener("click", handlePlot);
 });

@@ -29,6 +29,24 @@ body {
     position: relative;
 }
 
+/* Keep 3D canvas behind UI controls so inputs and buttons remain clickable */
+canvas {
+    position: relative;
+    z-index: 1;
+}
+
+#equation-form,
+#equation-input,
+#plot-equation-btn,
+.equation-sidebar,
+.builder-sidebar,
+.sidebar,
+header,
+nav {
+    position: relative;
+    z-index: 20;
+}
+
 /* Background Blueprint Grid & Ambient Orbs */
 .bg-grid {
     position: fixed;
@@ -71,7 +89,8 @@ body {
 
 /* ================= STATIONARY NAVBAR ================= */
 .navbar {
-    position: static;
+    position: relative;
+    z-index: 20;
     display: flex;
     align-items: center;
     justify-content: space-between;

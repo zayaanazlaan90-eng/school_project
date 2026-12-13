@@ -65,13 +65,44 @@ let baseMesh;
 let lastDimensions = null;
 let currentMaterialType = 'concrete'; // 'concrete' or 'wood'
 
-function normalizeEquation(expr) {
-    return String(expr || '')
+function showEquationError(message) {
+    const inputEl = document.getElementById('equation-input');
+    if (inputEl) {
+        inputEl.setCustomValidity(message);
+        inputEl.reportValidity();
+        inputEl.addEventListener('input', () => inputEl.setCustomValidity(''), { once: true });
+    }
+    console.warn(message);
+}
+
+function prepareMathExpression(expr) {
+    let cleaned = String(expr || '')
         .trim()
-        .replace(/^(y|f\(x\))\s*=\s*/i, '')
+        .replace(/^(y|f\(x\))\s*=\s*/i, '');
+
+    if (!cleaned) return null;
+
+    cleaned = cleaned
         .replace(/\^/g, '**')
-        .replace(/(\d)\s*(x)/gi, '$1*$2')
-        .replace(/\)\s*(x|\()/gi, ')*$1');
+        .replace(/(\d)([eE])([+-]?\d)/g, '$1*10**$3')
+        .replace(/X/g, 'x')
+        .replace(/(\d)\s*([a-zA-Z(])/g, '$1*$2')
+        .replace(/\)\s*([a-zA-Z0-9(])/g, ')*$1')
+        .replace(/\bx\s*\(/g, 'x*(');
+
+    // Reject any letters/words other than x and supported math functions/constants
+    const remainder = cleaned
+        .replace(/\b(sin|cos|tan|sqrt|abs|log|exp|pow|pi|e|x)\b/gi, '')
+        .replace(/[0-9+\-*/().\s]/g, '');
+
+    if (remainder.length > 0) {
+        return null;
+    }
+
+    return cleaned
+        .replace(/\b(sin|cos|tan|sqrt|abs|log|exp|pow)\b/gi, (_, fn) => `Math.${fn.toLowerCase()}`)
+        .replace(/\bpi\b/gi, 'Math.PI')
+        .replace(/\be\b/gi, 'Math.E');
 }
 
 function createProceduralTexture(type) {
@@ -159,15 +190,18 @@ window.updateArchitectureBase = function (expr, materialType) {
         currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
     }
 
-    const cleaned = normalizeEquation(expr);
-    if (!cleaned) return;
+    const jsExpr = prepareMathExpression(expr);
+    if (!jsExpr) {
+        showEquationError('Enter a valid math equation in terms of x (e.g. y = 2x + 3).');
+        return false;
+    }
 
     let fn;
     try {
-        fn = new Function('x', `return (${cleaned});`);
-    } catch (err) {
-        console.warn('Invalid math equation:', expr);
-        return;
+        fn = new Function('x', `return (${jsExpr});`);
+    } catch {
+        showEquationError('Invalid math syntax. Check operators and parentheses.');
+        return false;
     }
 
     const samples = [];
@@ -182,13 +216,17 @@ window.updateArchitectureBase = function (expr, materialType) {
         }
     }
 
-    const avg = samples.length
-        ? samples.reduce((sum, v) => sum + v, 0) / samples.length
-        : 4;
+    if (samples.length === 0) {
+        showEquationError('Equation did not produce valid numeric values.');
+        return false;
+    }
+
+    const avg = samples.reduce((sum, v) => sum + v, 0) / samples.length;
 
     const length = Math.min(Math.max(avg, 1), 16);
     const width = Math.min(Math.max(avg * 0.6, 1), 12);
     const height = Math.min(Math.max(avg * 0.12, 0.3), 2.5);
 
     createBaseFromDimensions(length, width, height, currentMaterialType);
+    return true;
 };
