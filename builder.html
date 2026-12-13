@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AlgeBuild — Blue Checkerboard Plane</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="equation-sidebar.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -112,14 +113,39 @@
 
     <!-- Main Workspace Container -->
     <main class="container">
-        <section class="plane-workspace" aria-labelledby="plane-heading">
-            <div class="plane-header">
+        <section class="plane-workspace workspace-split" aria-labelledby="plane-heading">
             
-            </div>
+            <!-- Equation Input Column -->
+            <aside class="equation-sidebar" aria-label="Equation Input Panel">
+                <div class="sidebar-header">
+                    <i data-lucide="function-square" aria-hidden="true"></i>
+                    <h2 id="plane-heading">Equations</h2>
+                </div>
 
+                <form id="equation-form" class="equation-form">
+                    <label for="equation-input" class="input-label">Enter an equation</label>
+                    <div class="input-group">
+                        <input 
+                            type="text" 
+                            id="equation-input" 
+                            name="equation" 
+                            placeholder="e.g. y = 2x + 3 or x^2 + y^2 = 9" 
+                            autocomplete="off"
+                            required
+                        >
+                        <button type="submit" id="plot-equation-btn" class="btn-primary">
+                            <i data-lucide="play" aria-hidden="true"></i>
+                            <span>Plot</span>
+                        </button>
+                    </div>
+                </form>
+            </aside>
+
+            <!-- Coordinate Plane Canvas -->
             <div class="plane-canvas-wrap">
                 <canvas id="plane-canvas" aria-label="Blue checkered coordinate plane"></canvas>
             </div>
+
         </section>
     </main>
 

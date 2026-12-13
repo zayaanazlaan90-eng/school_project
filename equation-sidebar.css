@@ -1,0 +1,120 @@
+/* Split Workspace Layout */
+.workspace-split {
+    display: flex;
+    gap: 1.25rem;
+    align-items: center; /* Centers the equation box vertically on the left */
+    height: calc(100vh - 110px);
+}
+
+/* Left Equation Column (Compact Box) */
+.equation-sidebar {
+    width: 300px;
+    height: fit-content;
+    flex-shrink: 0;
+    background: rgba(8, 18, 34, 0.75);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(0, 194, 255, 0.2);
+    border-radius: 16px;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.sidebar-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    color: #00c2ff;
+    border-bottom: 1px solid rgba(0, 194, 255, 0.15);
+    padding-bottom: 0.75rem;
+}
+
+.sidebar-header h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #ffffff;
+    margin: 0;
+}
+
+/* Form & Input */
+.equation-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.input-label {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: #94a3b8;
+}
+
+.input-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+#equation-input {
+    width: 100%;
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    background: rgba(4, 10, 20, 0.85);
+    border: 1px solid rgba(0, 194, 255, 0.3);
+    color: #ffffff;
+    font-family: 'Inter', monospace;
+    font-size: 0.9rem;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+#equation-input:focus {
+    border-color: #00c2ff;
+    box-shadow: 0 0 0 3px rgba(0, 194, 255, 0.15);
+}
+
+#plot-equation-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.65rem 1rem;
+    border-radius: 10px;
+    border: none;
+    background: #00c2ff;
+    color: #04101e;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+}
+
+#plot-equation-btn:hover {
+    background: #38d2ff;
+}
+
+/* Ensure canvas still fills the full workspace height */
+.plane-canvas-wrap {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border-radius: 16px;
+    overflow: hidden;
+}
+
+/* Stack on smaller mobile screens */
+@media (max-width: 768px) {
+    .workspace-split {
+        flex-direction: column;
+        align-items: stretch;
+        height: auto;
+    }
+    .equation-sidebar {
+        width: 100%;
+    }
+    .plane-canvas-wrap {
+        height: 450px;
+    }
+}
