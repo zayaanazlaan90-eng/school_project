@@ -7,3 +7,22 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 });
+
+document.addEventListener("DOMContentLoaded", () => {
+  const plotBtn = document.querySelector("#plot-btn, button");
+  const input = document.querySelector("#equation-input, input");
+
+  if (!plotBtn || !input) return;
+
+  plotBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    const equation = input.value.trim();
+    if (!equation) return;
+
+    try {
+      window.updateArchitectureBase?.(equation);
+    } catch (err) {
+      console.error("Invalid equation:", err);
+    }
+  });
+});

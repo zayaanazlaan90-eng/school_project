@@ -59,3 +59,41 @@ function animate() {
     renderer.render(scene, camera);
 }
 animate();
+
+let baseMesh;
+
+function createBaseFromDimensions(width, depth, height = 0.4) {
+  if (baseMesh) {
+    scene.remove(baseMesh);
+    baseMesh.geometry.dispose();
+  }
+
+  const geometry = new THREE.BoxGeometry(width, height, depth);
+  const material = new THREE.MeshStandardMaterial({ color: 0x1d9bf0 });
+  baseMesh = new THREE.Mesh(geometry, material);
+
+  // Sit flush on y = 0
+  baseMesh.position.set(0, height / 2, 0);
+  scene.add(baseMesh);
+}
+
+window.updateArchitectureBase = function (expr) {
+  // Convert caret power notation like x^2 to JS **
+  const normalized = expr.replace(/\^/g, "**");
+
+  // Sample across x from -5 to 5 to get a span/length from the equation
+  const samples = [];
+  for (let x = -5; x <= 5; x += 1) {
+    const fn = new Function("x", `return (${normalized});`);
+    const val = Number(fn(x));
+    if (Number.isFinite(val)) samples.push(Math.abs(val));
+  }
+
+  const avg = samples.length
+    ? samples.reduce((a, b) => a + b, 0) / samples.length
+    : 4;
+
+  const length = Math.min(Math.max(avg, 1), 16);
+  const width = Math.min(Math.max(avg * 0.6, 1), 12);
+  createBaseFromDimensions(length, width, 0.5);
+};
