@@ -1,14 +1,20 @@
-/* Split Workspace Layout */
+/* Keep builder workspace full-width and pull equation box left */
+.container:has(.workspace-split) {
+    max-width: 100%;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+}
+
 .workspace-split {
     display: flex;
     gap: 1.25rem;
-    align-items: center; /* Centers the equation box vertically on the left */
+    align-items: center;
     height: calc(100vh - 110px);
+    width: 100%;
 }
 
-/* Left Equation Column (Compact Box) */
 .equation-sidebar {
-    width: 300px;
+    width: clamp(300px, 22vw, 420px);
     height: fit-content;
     flex-shrink: 0;
     background: rgba(8, 18, 34, 0.75);
@@ -38,7 +44,6 @@
     margin: 0;
 }
 
-/* Form & Input */
 .equation-form {
     display: flex;
     flex-direction: column;
@@ -95,7 +100,6 @@
     background: #38d2ff;
 }
 
-/* Ensure canvas still fills the full workspace height */
 .plane-canvas-wrap {
     flex: 1;
     min-width: 0;
@@ -104,16 +108,23 @@
     overflow: hidden;
 }
 
-/* Stack on smaller mobile screens */
+#plane-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
 @media (max-width: 768px) {
     .workspace-split {
         flex-direction: column;
         align-items: stretch;
         height: auto;
     }
+
     .equation-sidebar {
         width: 100%;
     }
+
     .plane-canvas-wrap {
         height: 450px;
     }

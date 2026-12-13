@@ -1,0 +1,39 @@
+/* Scale rem-based UI elements proportionally on wide screens (1440px+) */
+@media (min-width: 1440px) {
+    html {
+        font-size: clamp(16px, 1.05vw, 24px);
+    }
+
+    .container {
+        max-width: min(92vw, 1760px);
+    }
+}
+
+/* Keep the hero balanced and responsive across screen sizes */
+.hero {
+    display: grid;
+    grid-template-columns: 0.95fr 1.35fr;
+    align-items: center;
+    gap: clamp(1.75rem, 3vw, 3.5rem);
+    padding: clamp(2rem, 3.5vw, 3.5rem) 0 clamp(1.5rem, 2.5vw, 2.5rem);
+    min-height: calc(100vh - 140px);
+}
+
+.hero-visual {
+    height: clamp(320px, 34vw, 560px);
+}
+
+/* Stack cleanly on smaller screens */
+@media (max-width: 900px) {
+    .hero {
+        grid-template-columns: 1fr;
+        min-height: auto;
+        padding: 1.75rem 0;
+        gap: 1.75rem;
+    }
+
+    .hero-visual {
+        justify-self: stretch;
+        height: clamp(240px, 48vw, 360px);
+    }
+}

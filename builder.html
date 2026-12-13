@@ -5,18 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AlgeBuild — Blue Checkerboard Plane</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="landing.css">
     <link rel="stylesheet" href="equation-sidebar.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@latest" defer></script>
     <script type="importmap">
-        {
-    "imports": {
-         "three": "./three-r187/build/three.module.js",
-        "three/addons/": "./three-r187/examples/jsm/"
+    {
+        "imports": {
+            "three": "./three-r187/build/three.module.js",
+            "three/addons/": "./three-r187/examples/jsm/"
+        }
     }
-}
     </script>
     <style>
         .checker-page {
@@ -87,32 +88,6 @@
                 min-height: 400px;
             }
         }
-/*i amde chage here */
-     
-  canvas[data-engine^="three.js"],
-  .checker-frame canvas {
-    pointer-events: none;
-    z-index: 0;
-  }
-
-  header,
-  nav,
-  button,
-  a,
-  input,
-  textarea,
-  select,
-  .panel,
-  .equations-panel,
-  .hud {
-    position: relative;
-    z-index: 10;
-    pointer-events: auto;
-  }
-</style>
-
-
-
     </style>
 </head>
 <body id="top">
@@ -174,7 +149,8 @@
 
         </section>
     </main>
-<script type="module" src="builder-3d.js"></script>
+
+    <script src="builder-3d.js" defer></script>
     <script src="app.js" defer></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
