@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AlgeBuild — Blue Checkerboard Plane</title>
+    <title>AlgeBuild — 3D Equation Workspace</title>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="landing.css">
     <link rel="stylesheet" href="equation-sidebar.css">
@@ -19,76 +19,6 @@
         }
     }
     </script>
-    <style>
-        .checker-page {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .checker-main {
-            flex: 1;
-            width: 100%;
-            max-width: 1440px;
-            margin: 0 auto;
-            padding: 24px 40px 36px;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .checker-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-            margin-bottom: 16px;
-            flex-wrap: wrap;
-        }
-
-        .checker-title-group h2 {
-            font-size: 1.35rem;
-            font-weight: 800;
-            letter-spacing: -0.3px;
-        }
-
-        .checker-title-group p {
-            font-size: 0.88rem;
-            color: var(--text-muted);
-            margin-top: 2px;
-        }
-
-        .checker-controls {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .checker-frame {
-            flex: 1;
-            min-height: 520px;
-            border-radius: var(--radius-lg);
-            border: 1px solid var(--border-bright);
-            box-shadow: 0 20px 55px rgba(0, 0, 0, 0.55), 0 0 25px rgba(0, 198, 255, 0.14);
-            overflow: hidden;
-            position: relative;
-            background: #05162e;
-        }
-
-        #checkerCanvas {
-            width: 100%;
-            height: 100%;
-            display: block;
-        }
-
-        @media (max-width: 768px) {
-            .checker-main {
-                padding: 18px 16px 28px;
-            }
-            .checker-frame {
-                min-height: 400px;
-            }
-        }
-    </style>
 </head>
 <body id="top">
 
@@ -115,32 +45,152 @@
     <!-- Main Workspace Container -->
     <main class="container">
         <section class="plane-workspace workspace-split" aria-labelledby="plane-heading">
-            
-            <!-- Equation Input Column -->
-            <aside class="equation-sidebar" aria-label="Equation Input Panel">
-               <div class="sidebar-header">
-  <!-- icon stays here -->
-  <h2>Equation for Base</h2>
-</div> 
+
+            <!-- Hierarchical Step-by-Step Equation Sidebar -->
+            <aside class="equation-sidebar" aria-label="Hierarchical Build Steps">
+
+                <!-- Hierarchy Breadcrumb / Step Tracker -->
+                <nav class="build-stepper" aria-label="Build Hierarchy">
+                    <button type="button" class="step-pill is-active" data-step-target="1">
+                        <span class="step-num">1</span>
+                        <span>Base</span>
+                    </button>
+                    <span class="step-arrow" aria-hidden="true">›</span>
+                    <button type="button" class="step-pill is-locked" data-step-target="2" disabled>
+                        <span class="step-num">2</span>
+                        <span>Front Wall</span>
+                    </button>
+                    <span class="step-arrow" aria-hidden="true">›</span>
+                    <button type="button" class="step-pill is-locked" data-step-target="3" disabled>
+                        <span class="step-num">3</span>
+                        <span>Back Wall</span>
+                    </button>
+                </nav>
+
+                <!-- STEP 1: BASE -->
+                <div id="step-panel-1" class="hierarchy-panel is-active">
+                    <div class="sidebar-header">
+                        <span class="step-badge">Step 1 of 3</span>
+                        <h2 id="plane-heading">Base Structure</h2>
+                    </div>
+
+                    <form id="equation-form" class="equation-form">
+                        <label for="equation-input" class="input-label">Equation for Base</label>
+                        <div class="input-group">
+                            <input
+                                type="text"
+                                id="equation-input"
+                                name="equation"
+                                placeholder="e.g. y = 2x + 5"
+                                autocomplete="off"
+                                required
+                            >
+                        </div>
+
+                        <label for="base-material-select" class="input-label">Base Material</label>
+                        <div class="input-group">
+                            <select id="base-material-select" name="baseMaterial" class="wall-material-select">
+                                <option value="concrete" selected>Smooth Concrete</option>
+                                <option value="aggregate">Exposed Aggregate Concrete</option>
+                                <option value="brushed">Brushed Concrete</option>
+                                <option value="dark-concrete">Dark Slate Concrete</option>
+                                <option value="wood">Wood</option>
+                            </select>
+
+                            <button type="submit" id="plot-equation-btn" class="btn-primary">
+                                <i data-lucide="play" aria-hidden="true"></i>
+                                <span>Plot Base &amp; Next</span>
+                            </button>
+                        </div>
+                    </form>
                 </div>
 
-                <form id="equation-form" class="equation-form">
-                    <label for="equation-input" class="input-label">Enter an equation</label>
-                    <div class="input-group">
-                        <input 
-                            type="text" 
-                            id="equation-input" 
-                            name="equation" 
-                            placeholder="e.g. y = 2x + 3 or x^2 + y^2 = 9" 
-                            autocomplete="off"
-                            required
-                        >
-                        <button type="submit" id="plot-equation-btn" class="btn-primary">
-                            <i data-lucide="play" aria-hidden="true"></i>
-                            <span>Plot</span>
-                        </button>
+                <!-- STEP 2: FRONT WALL -->
+                <div id="step-panel-2" class="hierarchy-panel" hidden>
+                    <div class="sidebar-header">
+                        <span class="step-badge">Step 2 of 3</span>
+                        <h2>Front Wall</h2>
                     </div>
-                </form>
+
+                    <form id="front-wall-form" class="equation-form">
+                        <label for="front-wall-input" class="input-label">Equation for Front Wall</label>
+                        <div class="input-group">
+                            <input
+                                type="text"
+                                id="front-wall-input"
+                                name="frontWall"
+                                placeholder="e.g. z = 3 or y = 2x + 5"
+                                autocomplete="off"
+                                required
+                            >
+                        </div>
+
+                        <label for="front-wall-material-select" class="input-label">Front Wall Material</label>
+                        <div class="input-group">
+                            <select id="front-wall-material-select" name="frontWallMaterial" class="wall-material-select">
+                                <option value="glass" selected>Curtain Glass</option>
+                                <option value="normal-glass">Normal Glass</option>
+                                <option value="concrete">Smooth Concrete</option>
+                                <option value="aggregate">Exposed Aggregate Concrete</option>
+                                <option value="brushed">Brushed Concrete</option>
+                                <option value="dark-concrete">Dark Slate Concrete</option>
+                                <option value="wood">Wood</option>
+                            </select>
+
+                            <div class="step-actions">
+                                <button type="button" class="btn-step-back" data-step-target="1">Back</button>
+                                <button type="submit" id="build-front-wall-btn" class="btn-primary">
+                                    <i data-lucide="layers" aria-hidden="true"></i>
+                                    <span>Build &amp; Next</span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- STEP 3: BACK WALL -->
+                <div id="step-panel-3" class="hierarchy-panel" hidden>
+                    <div class="sidebar-header">
+                        <span class="step-badge">Step 3 of 3</span>
+                        <h2>Back Wall</h2>
+                    </div>
+
+                    <form id="back-wall-form" class="equation-form">
+                        <label for="back-wall-input" class="input-label">Equation for Back Wall</label>
+                        <div class="input-group">
+                            <input
+                                type="text"
+                                id="back-wall-input"
+                                name="backWall"
+                                placeholder="e.g. z = -3 or y = 2x + 8"
+                                autocomplete="off"
+                                required
+                            >
+                        </div>
+
+                        <label for="back-wall-material-select" class="input-label">Back Wall Material</label>
+                        <div class="input-group">
+                            <select id="back-wall-material-select" name="backWallMaterial" class="wall-material-select">
+                                <option value="glass" selected>Curtain Glass</option>
+                                <option value="normal-glass">Normal Glass</option>
+                                <option value="concrete">Smooth Concrete</option>
+                                <option value="aggregate">Exposed Aggregate Concrete</option>
+                                <option value="brushed">Brushed Concrete</option>
+                                <option value="dark-concrete">Dark Slate Concrete</option>
+                                <option value="wood">Wood</option>
+                            </select>
+
+                            <div class="step-actions">
+                                <button type="button" class="btn-step-back" data-step-target="2">Back</button>
+                                <button type="submit" id="build-back-wall-btn" class="btn-primary">
+                                    <i data-lucide="check-circle" aria-hidden="true"></i>
+                                    <span>Build Back Wall</span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
             </aside>
 
             <!-- Coordinate Plane Canvas -->
@@ -151,7 +201,6 @@
         </section>
     </main>
 
-    
     <script type="module" src="builder-3d.js"></script>
     <script src="app.js" defer></script>
     <script>
@@ -161,6 +210,6 @@
             }
         });
     </script>
-  
+
 </body>
 </html>

@@ -50,7 +50,6 @@ const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
 fillLight.position.set(-5, 3, -4);
 scene.add(fillLight);
 
-// Lightweight procedural grass ground texture (low GPU cost)
 function createGrassGroundTexture() {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -77,9 +76,7 @@ function createGrassGroundTexture() {
     return texture;
 }
 
-// Single green ground instance for 3D depth (no blade particles)
 const depthGroup = new THREE.Group();
-
 const groundGeo = new THREE.PlaneGeometry(80, 80);
 groundGeo.rotateX(-Math.PI / 2);
 const groundMat = new THREE.MeshStandardMaterial({
@@ -90,17 +87,14 @@ const groundMat = new THREE.MeshStandardMaterial({
 const groundMesh = new THREE.Mesh(groundGeo, groundMat);
 groundMesh.position.y = -0.02;
 depthGroup.add(groundMesh);
-
 scene.add(depthGroup);
 
-// Placeholder spinning cube before an equation is plotted
 const cubeGeometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
 const cubeMaterial = new THREE.MeshStandardMaterial({
     color: 0x00c6ff,
     roughness: 0.35,
     metalness: 0.2
 });
-
 const cube = new THREE.Mesh(cubeGeometry, cubeMaterial);
 cube.position.set(0, 1.2, 0);
 scene.add(cube);
@@ -133,19 +127,159 @@ export const BASE_PRESETS = Object.freeze({
 });
 window.BASE_PRESETS = BASE_PRESETS;
 
+const CONCRETE_TYPES = new Set(['concrete', 'aggregate', 'brushed', 'dark-concrete']);
+const WALL_GLASS_TYPES = new Set(['glass', 'normal-glass']);
+
 let baseMesh = null;
+let frontWallMesh = null;
+let backWallMesh = null;
 let lastEquation = null;
 let lastCompiledFn = null;
-let currentMaterialType = 'concrete'; // 'concrete' | 'wood'
+let lastFrontWallExpr = null;
+let lastBackWallExpr = null;
+let currentMaterialType = 'concrete';
+let currentFrontWallMaterial = 'glass';
+let currentBackWallMaterial = 'glass';
 let currentBaseLength = 5;
 let currentB = 4.5; // Breadth parameter B in 0 <= z <= B
+let highestUnlockedStep = 1;
 
-function showEquationError(message) {
-    const inputEl = document.getElementById('equation-input');
-    if (inputEl) {
-        inputEl.setCustomValidity(message);
-        inputEl.reportValidity();
-        inputEl.addEventListener('input', () => inputEl.setCustomValidity(''), { once: true });
+let activeBaseMetrics = {
+    spanLength: 6,
+    depthWidth: 4.5,
+    halfSpan: 3,
+    maxHeight: 2,
+    lift: 0,
+    scaleY: 0.08,
+    baseLength: 5,
+    evalTopY: () => 0.05
+};
+
+function goToBuildStep(stepNumber) {
+    const targetStep = Math.min(Math.max(Number(stepNumber) || 1, 1), highestUnlockedStep);
+
+    [1, 2, 3].forEach((step) => {
+        const panel = document.getElementById(`step-panel-${step}`);
+        if (panel) {
+            panel.hidden = step !== targetStep;
+        }
+    });
+
+    document.querySelectorAll('.step-pill').forEach((pill) => {
+        const step = Number(pill.getAttribute('data-step-target'));
+        const isUnlocked = step <= highestUnlockedStep;
+        pill.disabled = !isUnlocked;
+        pill.classList.toggle('is-locked', !isUnlocked);
+        pill.classList.toggle('is-active', step === targetStep);
+        pill.classList.toggle('is-done', isUnlocked && step < targetStep);
+    });
+
+    if (window.lucide) {
+        window.lucide.createIcons();
+    }
+}
+window.goToBuildStep = goToBuildStep;
+
+function normalizeBaseMaterial(materialType, fallback = 'concrete') {
+    const val = String(materialType || '').toLowerCase().trim();
+    if (val === 'wood' || CONCRETE_TYPES.has(val)) {
+        return val;
+    }
+    return fallback;
+}
+
+function normalizeWallMaterial(materialType, fallback = 'glass') {
+    const val = String(materialType || '').toLowerCase().trim();
+    if (WALL_GLASS_TYPES.has(val) || val === 'wood' || CONCRETE_TYPES.has(val)) {
+        return val;
+    }
+    return fallback;
+}
+
+function getBaseMaterialSelectEl() {
+    const byId =
+        document.getElementById('base-material-select') ||
+        document.getElementById('base-material') ||
+        document.querySelector('select[data-base-material-select]');
+    if (byId) return byId;
+
+    const step1 = document.getElementById('step-panel-1') || document;
+    const selects = Array.from(step1.querySelectorAll('select'));
+    return (
+        selects.find((sel) => /base/i.test(sel.id || sel.name || '')) ||
+        selects[0] ||
+        null
+    );
+}
+
+function getWallMaterialSelectEl(which) {
+    const isFront = which === 'front';
+    const byId = isFront
+        ? (document.getElementById('front-wall-material-select') ||
+            document.getElementById('front-wall-material') ||
+            document.querySelector('select[data-front-wall-material-select]'))
+        : (document.getElementById('back-wall-material-select') ||
+            document.getElementById('back-wall-material') ||
+            document.querySelector('select[data-back-wall-material-select]'));
+    if (byId) return byId;
+
+    const panelId = isFront ? 'step-panel-2' : 'step-panel-3';
+    const panel = document.getElementById(panelId);
+    if (!panel) return null;
+    const selects = Array.from(panel.querySelectorAll('select'));
+    return selects[0] || null;
+}
+
+function getBaseMaterialSelected() {
+    const selectEl = getBaseMaterialSelectEl();
+    if (selectEl && selectEl.value) {
+        return normalizeBaseMaterial(selectEl.value, currentMaterialType);
+    }
+    return currentMaterialType;
+}
+window.getBaseMaterialSelected = getBaseMaterialSelected;
+
+function getWallControls(which) {
+    const isFront = which === 'front';
+    const panel = document.getElementById(isFront ? 'step-panel-2' : 'step-panel-3');
+
+    const inputEl =
+        document.getElementById(isFront ? 'front-wall-input' : 'back-wall-input') ||
+        panel?.querySelector('input[type="text"], input:not([type="number"]):not([type="hidden"])') ||
+        panel?.querySelector('input') ||
+        null;
+
+    const btnEl =
+        document.getElementById(isFront ? 'front-wall-btn' : 'back-wall-btn') ||
+        panel?.querySelector('button[type="submit"], button:not([data-front-wall-material]):not([data-back-wall-material])') ||
+        null;
+
+    return { inputEl, btnEl };
+}
+
+function getBaseMaterialParams(materialType) {
+    const type = normalizeBaseMaterial(materialType);
+    switch (type) {
+        case 'wood':
+            return { roughness: 0.72, metalness: 0.02, color: 0xffffff };
+        case 'aggregate':
+            return { roughness: 0.95, metalness: 0.02, color: 0xe7e2d8 };
+        case 'brushed':
+            return { roughness: 0.78, metalness: 0.14, color: 0xdbeafe };
+        case 'dark-concrete':
+            return { roughness: 0.88, metalness: 0.06, color: 0x94a3b8 };
+        case 'concrete':
+        default:
+            return { roughness: 0.90, metalness: 0.04, color: 0xffffff };
+    }
+}
+
+function showEquationError(message, inputEl = null) {
+    const targetInput = inputEl || document.getElementById('equation-input');
+    if (targetInput) {
+        targetInput.setCustomValidity(message);
+        targetInput.reportValidity();
+        targetInput.addEventListener('input', () => targetInput.setCustomValidity(''), { once: true });
     }
     console.warn(message);
 }
@@ -247,18 +381,14 @@ function extractBreadthB(expr) {
     return currentB;
 }
 
-/**
- * Normalizes math expressions across linear, quadratic, polynomial,
- * trig, exponential, logarithmic, and root functions into safe JS.
- */
-function prepareMathExpression(expr) {
-    let cleaned = String(expr || '')
+function normalizeAlgebraicBody(rawExpr, allowConstantPlane = false) {
+    let cleaned = String(rawExpr || '')
         .trim()
         .replace(/[\u2212\u2013\u2014]/g, '-')
         .replace(/(?:,\s*|\s+|\b)B\s*=\s*\d+(?:\.\d+)?/g, '')
         .replace(/\bbase(?:\s*length)?\s*(?:=|:|is)?\s*\d+(?:\.\d+)?/gi, '')
         .replace(/=\s*-?\d+(?:\.\d+)?\s*$/, '')
-        .replace(/^(y|f\(x\))\s*=\s*/i, '')
+        .replace(/^(z|y|f\(x\))\s*=\s*/i, '')
         .trim();
 
     if (!cleaned) return null;
@@ -285,27 +415,19 @@ function prepareMathExpression(expr) {
         .replace(/\)\s*([a-zA-Z0-9(])/g, ')*$1')
         .replace(/\bx\s*\(/g, 'x*(');
 
-    // Disambiguate unary +/- before ** so JS does not throw a SyntaxError
     cleaned = cleaned.replace(
         /(^|[+\-*/(])\s*([+\-])\s*([a-zA-Z0-9_.]+|\([^()]+\))\s*\*\*/g,
         (_, prefix, sign, base) => `${prefix}(${sign}${base})**`
     );
 
-    if (!hasBalancedParentheses(cleaned)) {
-        return null;
-    }
-
-    if (!/\bx\b/i.test(cleaned)) {
-        return null;
-    }
+    if (!hasBalancedParentheses(cleaned)) return null;
+    if (!allowConstantPlane && !/\bx\b/i.test(cleaned)) return null;
 
     const remainder = cleaned
         .replace(/\b(sin|cos|tan|asin|acos|atan|sqrt|cbrt|abs|log|log10|log2|exp|pow|pi|e|x)\b/gi, '')
         .replace(/[0-9+\-*/().\s]/g, '');
 
-    if (remainder.length > 0) {
-        return null;
-    }
+    if (remainder.length > 0) return null;
 
     return cleaned
         .replace(
@@ -316,13 +438,38 @@ function prepareMathExpression(expr) {
         .replace(/\be\b/gi, 'Math.E');
 }
 
+function prepareMathExpression(expr) {
+    return normalizeAlgebraicBody(expr, false);
+}
+
+function prepareWallExpression(expr, fallbackZ) {
+    const raw = String(expr || '').trim();
+    const isExplicitZPlane = /^z\s*=\s*[+-]?\d+(?:\.\d+)?\s*$/i.test(raw);
+    const jsExpr = normalizeAlgebraicBody(expr, isExplicitZPlane);
+    if (!jsExpr) return null;
+
+    if (isExplicitZPlane && !/\bx\b/i.test(jsExpr)) {
+        try {
+            const val = Number(new Function(`return (${jsExpr});`)());
+            if (Number.isFinite(val)) {
+                return { mode: 'plane', zValue: val, jsExpr: null };
+            }
+        } catch {
+            return null;
+        }
+    }
+
+    return { mode: 'profile', zValue: fallbackZ, jsExpr };
+}
+
 function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
+    const matType = normalizeBaseMaterial(type);
 
-    if (type === 'concrete') {
+    if (matType === 'concrete') {
         const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
         grad.addColorStop(0, '#f4f2ee');
         grad.addColorStop(0.5, '#eae6df');
@@ -367,6 +514,80 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
             );
             ctx.stroke();
         }
+    } else if (matType === 'aggregate') {
+        ctx.fillStyle = '#cfc9be';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        for (let i = 0; i < 2600; i++) {
+            const x = Math.random() * canvas.width;
+            const y = Math.random() * canvas.height;
+            const v = 175 + Math.floor(Math.random() * 45);
+            ctx.fillStyle = `rgba(${v}, ${v - 4}, ${v - 10}, 0.45)`;
+            ctx.fillRect(x, y, 2, 2);
+        }
+
+        const stoneColors = ['#6b655c', '#8f887d', '#a8a095', '#524d46', '#b8b0a4'];
+        for (let s = 0; s < 1400; s++) {
+            const cx = Math.random() * canvas.width;
+            const cy = Math.random() * canvas.height;
+            const rx = 1.8 + Math.random() * 4.2;
+            const ry = 1.4 + Math.random() * 3.4;
+            const angle = Math.random() * Math.PI;
+            ctx.fillStyle = stoneColors[s % stoneColors.length];
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, rx, ry, angle, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    } else if (matType === 'brushed') {
+        ctx.fillStyle = '#e5e7eb';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        for (let y = 0; y < canvas.height; y += 2) {
+            const delta = Math.floor(Math.random() * 24) - 12;
+            const base = 212 + delta;
+            ctx.fillStyle = `rgb(${base}, ${base + 2}, ${base + 5})`;
+            ctx.fillRect(0, y, canvas.width, 2);
+        }
+
+        const seamStep = canvas.height / 6;
+        for (let i = 1; i < 6; i++) {
+            const sy = i * seamStep;
+            ctx.strokeStyle = 'rgba(71, 85, 105, 0.45)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, sy);
+            ctx.lineTo(canvas.width, sy);
+            ctx.stroke();
+        }
+    } else if (matType === 'dark-concrete') {
+        const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+        grad.addColorStop(0, '#334155');
+        grad.addColorStop(0.5, '#273244');
+        grad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        for (let i = 0; i < 3600; i++) {
+            const x = Math.random() * canvas.width;
+            const y = Math.random() * canvas.height;
+            const delta = Math.floor(Math.random() * 22) - 11;
+            const r = Math.min(255, Math.max(0, 46 + delta));
+            const g = Math.min(255, Math.max(0, 58 + delta));
+            const b = Math.min(255, Math.max(0, 74 + delta));
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.5)`;
+            ctx.fillRect(x, y, 2, 2);
+        }
+
+        const panelStep = canvas.width / 4;
+        for (let p = 1; p < 4; p++) {
+            const px = p * panelStep;
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(px, 0);
+            ctx.lineTo(px, canvas.height);
+            ctx.stroke();
+        }
     } else {
         const plankCount = 12;
         const plankWidth = canvas.width / plankCount;
@@ -405,10 +626,179 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
     return texture;
 }
 
-/**
- * Evaluates fn(x) safely across [0, baseLength] and compresses extreme spikes
- * while preserving shape differences.
- */
+function createCurtainGlassMaps(isFront, repeatX = 1.6, repeatY = 1.2) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+
+    const alphaCanvas = document.createElement('canvas');
+    alphaCanvas.width = 512;
+    alphaCanvas.height = 512;
+    const actx = alphaCanvas.getContext('2d');
+
+    const bgGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    bgGrad.addColorStop(0, '#6e655c');
+    bgGrad.addColorStop(0.55, '#5b5249');
+    bgGrad.addColorStop(1, '#49423b');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const paneAlpha = isFront ? 105 : 88;
+    actx.fillStyle = `rgb(${paneAlpha}, ${paneAlpha}, ${paneAlpha})`;
+    actx.fillRect(0, 0, alphaCanvas.width, alphaCanvas.height);
+
+    ctx.save();
+    const sheenGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    sheenGrad.addColorStop(0.15, 'rgba(248, 250, 252, 0.02)');
+    sheenGrad.addColorStop(0.45, 'rgba(254, 243, 199, 0.16)');
+    sheenGrad.addColorStop(0.75, 'rgba(186, 230, 253, 0.08)');
+    sheenGrad.addColorStop(1, 'rgba(15, 23, 42, 0.12)');
+    ctx.fillStyle = sheenGrad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+
+    ctx.fillStyle = 'rgba(255, 248, 231, 0.18)';
+    const streaks = [
+        [38, 120, 74, 4], [148, 134, 86, 4], [260, 148, 68, 4],
+        [62, 176, 92, 4], [182, 192, 64, 4], [295, 206, 78, 4]
+    ];
+    for (const [sx, sy, sw, sh] of streaks) {
+        ctx.fillRect(sx, sy, sw, sh);
+        actx.fillStyle = 'rgb(150, 150, 150)';
+        actx.fillRect(sx, sy, sw, sh);
+    }
+
+    const cols = 4;
+    const rows = 4;
+    const colW = canvas.width / cols;
+    const rowH = canvas.height / rows;
+
+    const subBars = [
+        [0, 1, 0.55],
+        [1, 0, 0.45],
+        [2, 2, 0.50],
+        [3, 1, 0.40],
+        [1, 3, 0.60],
+        [2, 0, 0.35]
+    ];
+
+    for (const [c, r, ratio] of subBars) {
+        const yPos = r * rowH + rowH * ratio;
+        const xStart = c * colW;
+
+        ctx.strokeStyle = '#14171c';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(xStart, yPos);
+        ctx.lineTo(xStart + colW, yPos);
+        ctx.stroke();
+
+        actx.strokeStyle = 'rgb(245, 245, 245)';
+        actx.lineWidth = 4;
+        actx.beginPath();
+        actx.moveTo(xStart, yPos);
+        actx.lineTo(xStart + colW, yPos);
+        actx.stroke();
+    }
+
+    for (let r = 0; r <= rows; r++) {
+        const y = Math.min(canvas.height - 2, r * rowH);
+        ctx.strokeStyle = '#111318';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+
+        actx.strokeStyle = 'rgb(252, 252, 252)';
+        actx.lineWidth = 6;
+        actx.beginPath();
+        actx.moveTo(0, y);
+        actx.lineTo(canvas.width, y);
+        actx.stroke();
+    }
+
+    for (let c = 0; c <= cols; c++) {
+        const x = Math.min(canvas.width - 2, c * colW);
+        ctx.strokeStyle = '#0f1115';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+
+        actx.strokeStyle = 'rgb(255, 255, 255)';
+        actx.lineWidth = 7;
+        actx.beginPath();
+        actx.moveTo(x, 0);
+        actx.lineTo(x, canvas.height);
+        actx.stroke();
+    }
+
+    const map = new THREE.CanvasTexture(canvas);
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(repeatX, repeatY);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.needsUpdate = true;
+
+    const alphaMap = new THREE.CanvasTexture(alphaCanvas);
+    alphaMap.wrapS = THREE.RepeatWrapping;
+    alphaMap.wrapT = THREE.RepeatWrapping;
+    alphaMap.repeat.set(repeatX, repeatY);
+    alphaMap.needsUpdate = true;
+
+    return { map, alphaMap };
+}
+
+function createWallMaterial(wallMaterialType, isFront) {
+    const type = normalizeWallMaterial(wallMaterialType);
+
+    if (type === 'normal-glass') {
+        return new THREE.MeshPhysicalMaterial({
+            color: isFront ? 0x9be7ff : 0x7dd3fc,
+            roughness: 0.08,
+            metalness: 0.05,
+            transparent: true,
+            opacity: isFront ? 0.42 : 0.34,
+            reflectivity: 0.9,
+            clearcoat: 0.6,
+            clearcoatRoughness: 0.1,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+    }
+
+    if (type === 'glass') {
+        const { map, alphaMap } = createCurtainGlassMaps(isFront, 1.6, 1.2);
+        return new THREE.MeshPhysicalMaterial({
+            map,
+            alphaMap,
+            color: isFront ? 0xffffff : 0xe2e8f0,
+            roughness: 0.14,
+            metalness: 0.25,
+            transparent: true,
+            opacity: 0.92,
+            reflectivity: 0.9,
+            clearcoat: 0.8,
+            clearcoatRoughness: 0.12,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+    }
+
+    const texture = createProceduralTexture(type, 0.35, 0.35);
+    const params = getBaseMaterialParams(type);
+    return new THREE.MeshStandardMaterial({
+        map: texture,
+        color: isFront ? params.color : 0xe6e2da,
+        roughness: params.roughness,
+        metalness: params.metalness,
+        side: THREE.DoubleSide
+    });
+}
+
 function sampleEquationPoints(fn, segments = 120, baseLength = currentBaseLength) {
     const points = [];
     const spanX = Math.max(0.5, Number(baseLength) || 5);
@@ -430,32 +820,59 @@ function sampleEquationPoints(fn, segments = 120, baseLength = currentBaseLength
 }
 
 function buildSculptedBaseGeometry(fn, breadthB = currentB) {
-    const baseLength = currentBaseLength;
+    const baseLength = Math.max(0.5, Number(currentBaseLength) || 5);
     const rawPoints = sampleEquationPoints(fn, 200, baseLength);
 
-    // 0 <= z <= B maps to extrusion depth B along Z without altering X length or Y height/slope
     const spanLength = Math.min(Math.max(baseLength * 1.2, 2.0), 24.0);
     const depthWidth = Math.min(Math.max(Number(breadthB) || 4.5, 0.5), 24.0);
     const halfSpan = spanLength / 2;
 
-    const minRawY = Math.min(...rawPoints.map(p => p.yRaw));
+    const minRawY = rawPoints.length ? Math.min(...rawPoints.map(p => p.yRaw)) : 0;
     const lift = minRawY < 0 ? -minRawY : 0;
 
     const shiftedVals = rawPoints.map(p => p.yRaw + lift);
-    const maxShifted = Math.max(...shiftedVals, 1e-6);
+    const maxShifted = shiftedVals.length ? Math.max(...shiftedVals, 1e-6) : 1e-6;
     const scaleY = maxShifted > 60 ? (4.8 / maxShifted) : 0.08;
+
+    const evalTopY = (x3D) => {
+        const clampedT = Math.min(1, Math.max(0, (x3D + halfSpan) / spanLength));
+        const xMath = clampedT * baseLength;
+        let rawY = 0;
+        try {
+            const val = Number(fn(xMath));
+            if (Number.isFinite(val)) {
+                rawY = Math.sign(val) * Math.min(Math.abs(val), 1000);
+            }
+        } catch {
+            rawY = 0;
+        }
+        return Math.max(0.05, (rawY + lift) * scaleY);
+    };
 
     const profileShape = new THREE.Shape();
     profileShape.moveTo(-halfSpan, 0);
 
+    let maxTopY = 0.05;
     for (let i = 0; i < rawPoints.length; i++) {
         const x3D = -halfSpan + rawPoints[i].t * spanLength;
         const y3D = Math.max(0.05, (rawPoints[i].yRaw + lift) * scaleY);
+        if (y3D > maxTopY) maxTopY = y3D;
         profileShape.lineTo(x3D, y3D);
     }
 
     profileShape.lineTo(halfSpan, 0);
     profileShape.closePath();
+
+    activeBaseMetrics = {
+        spanLength,
+        depthWidth,
+        halfSpan,
+        maxHeight: maxTopY,
+        lift,
+        scaleY,
+        baseLength,
+        evalTopY
+    };
 
     const geo = new THREE.ExtrudeGeometry(profileShape, {
         depth: depthWidth,
@@ -464,15 +881,109 @@ function buildSculptedBaseGeometry(fn, breadthB = currentB) {
     });
 
     geo.translate(0, 0, -depthWidth / 2);
+    geo.computeVertexNormals();
     return geo;
 }
 
 function disposePlaceholderCube() {
-    if (!cube.visible) return;
+    if (!cube || !cube.visible) return;
     cube.visible = false;
     scene.remove(cube);
     cubeGeometry.dispose();
     cubeMaterial.dispose();
+}
+
+function clearSingleWall(which) {
+    if (which === 'front' && frontWallMesh) {
+        scene.remove(frontWallMesh);
+        frontWallMesh.geometry.dispose();
+        frontWallMesh.material.map?.dispose();
+        frontWallMesh.material.alphaMap?.dispose();
+        frontWallMesh.material.dispose();
+        frontWallMesh = null;
+    }
+    if (which === 'back' && backWallMesh) {
+        scene.remove(backWallMesh);
+        backWallMesh.geometry.dispose();
+        backWallMesh.material.map?.dispose();
+        backWallMesh.material.alphaMap?.dispose();
+        backWallMesh.material.dispose();
+        backWallMesh = null;
+    }
+}
+
+function buildWallMesh(parsed, defaultZ, wallMaterialType, isFront) {
+    const { spanLength, depthWidth, halfSpan, maxHeight, lift, scaleY, baseLength } = activeBaseMetrics;
+    const wallMat = createWallMaterial(wallMaterialType, isFront);
+    const thickness = WALL_GLASS_TYPES.has(normalizeWallMaterial(wallMaterialType)) ? 0.06 : 0.14;
+    const halfDepth = Math.max(0.25, depthWidth / 2);
+
+    if (parsed.mode === 'plane') {
+        const clampedZ = Math.min(halfDepth, Math.max(-halfDepth, parsed.zValue));
+        const wallHeight = Math.max(0.15, maxHeight);
+        const geo = new THREE.BoxGeometry(spanLength, wallHeight, thickness);
+        geo.translate(0, wallHeight / 2, clampedZ);
+        return new THREE.Mesh(geo, wallMat);
+    }
+
+    const fn = new Function('x', `return (${parsed.jsExpr});`);
+    const shape = new THREE.Shape();
+    shape.moveTo(-halfSpan, 0);
+
+    const steps = 120;
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const x3D = -halfSpan + t * spanLength;
+        const xMath = t * baseLength;
+        let yVal = 0.05;
+        try {
+            const evaluated = Number(fn(xMath));
+            if (Number.isFinite(evaluated)) {
+                const clampedRaw = Math.sign(evaluated) * Math.min(Math.abs(evaluated), 1000);
+                yVal = Math.max(0.05, (clampedRaw + lift) * scaleY);
+            }
+        } catch {
+            yVal = 0.05;
+        }
+        shape.lineTo(x3D, yVal);
+    }
+
+    shape.lineTo(halfSpan, 0);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: thickness,
+        bevelEnabled: false,
+        steps: 1
+    });
+    const wallZ = isFront ? (halfDepth - thickness / 2) : (-halfDepth + thickness / 2);
+    geo.translate(0, 0, wallZ);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, wallMat);
+}
+
+function refreshAttachedWalls() {
+    if (!baseMesh) return;
+    const defaultFrontZ = activeBaseMetrics.depthWidth / 2;
+    const defaultBackZ = -activeBaseMetrics.depthWidth / 2;
+
+    if (lastFrontWallExpr) {
+        const parsedFront = prepareWallExpression(lastFrontWallExpr, defaultFrontZ);
+        if (parsedFront) {
+            clearSingleWall('front');
+            frontWallMesh = buildWallMesh(parsedFront, defaultFrontZ, currentFrontWallMaterial, true);
+            scene.add(frontWallMesh);
+        }
+    }
+
+    if (lastBackWallExpr) {
+        const parsedBack = prepareWallExpression(lastBackWallExpr, defaultBackZ);
+        if (parsedBack) {
+            clearSingleWall('back');
+            backWallMesh = buildWallMesh(parsedBack, defaultBackZ, currentBackWallMaterial, false);
+            scene.add(backWallMesh);
+        }
+    }
 }
 
 function renderEquationBase(fn, materialType, breadthB = currentB) {
@@ -485,18 +996,22 @@ function renderEquationBase(fn, materialType, breadthB = currentB) {
 
     disposePlaceholderCube();
 
+    const normalizedMat = normalizeBaseMaterial(materialType);
     const sculptedGeometry = buildSculptedBaseGeometry(fn, breadthB);
-    const isWood = materialType === 'wood';
-    const texture = createProceduralTexture(materialType, 0.35, 0.35);
+    const texture = createProceduralTexture(normalizedMat, 0.35, 0.35);
+    const params = getBaseMaterialParams(normalizedMat);
 
     const baseMaterial = new THREE.MeshStandardMaterial({
         map: texture,
-        roughness: isWood ? 0.72 : 0.90,
-        metalness: isWood ? 0.02 : 0.04
+        color: params.color,
+        roughness: params.roughness,
+        metalness: params.metalness
     });
 
     baseMesh = new THREE.Mesh(sculptedGeometry, baseMaterial);
     scene.add(baseMesh);
+
+    refreshAttachedWalls();
 }
 
 window.setBreadthB = function (bValue) {
@@ -516,18 +1031,78 @@ window.setBreadthB = function (bValue) {
 };
 
 window.setBaseMaterial = function (materialType) {
-    const nextMaterial = materialType === 'wood' ? 'wood' : 'concrete';
+    const nextMaterial = normalizeBaseMaterial(materialType, currentMaterialType);
     currentMaterialType = nextMaterial;
-    if (lastEquation) {
-        return window.updateArchitectureBase(lastEquation, nextMaterial);
+    if (lastCompiledFn) {
+        renderEquationBase(lastCompiledFn, nextMaterial, currentB);
+    }
+    return true;
+};
+
+window.setFrontWallMaterial = function (materialType) {
+    currentFrontWallMaterial = normalizeWallMaterial(materialType, currentFrontWallMaterial);
+    if (lastFrontWallExpr) {
+        return window.updateFrontWall(lastFrontWallExpr, currentFrontWallMaterial);
+    }
+    return true;
+};
+
+window.setBackWallMaterial = function (materialType) {
+    currentBackWallMaterial = normalizeWallMaterial(materialType, currentBackWallMaterial);
+    if (lastBackWallExpr) {
+        return window.updateBackWall(lastBackWallExpr, currentBackWallMaterial);
+    }
+    return true;
+};
+
+window.updateFrontWall = function (expr, materialType) {
+    const { inputEl } = getWallControls('front');
+    const parsed = prepareWallExpression(expr, activeBaseMetrics.depthWidth / 2);
+    if (!parsed) {
+        showEquationError('Enter a valid front wall equation (e.g. y = 2(15) + 5 or y = 4x + 5).', inputEl);
+        return false;
+    }
+
+    if (materialType) {
+        currentFrontWallMaterial = normalizeWallMaterial(materialType, currentFrontWallMaterial);
+    }
+
+    lastFrontWallExpr = expr;
+    clearSingleWall('front');
+    if (baseMesh) {
+        frontWallMesh = buildWallMesh(parsed, activeBaseMetrics.depthWidth / 2, currentFrontWallMaterial, true);
+        scene.add(frontWallMesh);
+    }
+    return true;
+};
+
+window.updateBackWall = function (expr, materialType) {
+    const { inputEl } = getWallControls('back');
+    const parsed = prepareWallExpression(expr, -activeBaseMetrics.depthWidth / 2);
+    if (!parsed) {
+        showEquationError('Enter a valid back wall equation (e.g. y = 2(15) + 5 or y = 4x + 5).', inputEl);
+        return false;
+    }
+
+    if (materialType) {
+        currentBackWallMaterial = normalizeWallMaterial(materialType, currentBackWallMaterial);
+    }
+
+    lastBackWallExpr = expr;
+    clearSingleWall('back');
+    if (baseMesh) {
+        backWallMesh = buildWallMesh(parsed, -activeBaseMetrics.depthWidth / 2, currentBackWallMaterial, false);
+        scene.add(backWallMesh);
     }
     return true;
 };
 
 window.updateArchitectureBase = function (expr, materialType) {
+    const matSelect = getBaseMaterialSelectEl();
+    const selectedMatFromUi = matSelect && matSelect.value ? matSelect.value : null;
     const nextMaterial = materialType
-        ? (materialType === 'wood' ? 'wood' : 'concrete')
-        : currentMaterialType;
+        ? normalizeBaseMaterial(materialType, currentMaterialType)
+        : normalizeBaseMaterial(selectedMatFromUi || currentMaterialType, currentMaterialType);
 
     const jsExpr = prepareMathExpression(expr);
     if (!jsExpr) {
@@ -559,11 +1134,20 @@ window.updateArchitectureBase = function (expr, materialType) {
         return false;
     }
 
+    currentMaterialType = nextMaterial;
+    if (matSelect && matSelect.value !== nextMaterial) {
+        const optionMatch = Array.from(matSelect.options).find(
+            (opt) => opt.value.toLowerCase() === nextMaterial
+        );
+        if (optionMatch) matSelect.value = optionMatch.value;
+    }
+
     lastCompiledFn = fn;
     renderEquationBase(fn, nextMaterial, currentB);
-    currentMaterialType = nextMaterial;
     lastEquation = expr;
-    console.log('Plotted:', expr, '-> base:', currentBaseLength, '-> B:', currentB, '->', jsExpr);
+    highestUnlockedStep = Math.max(highestUnlockedStep, 2);
+    goToBuildStep(2);
+    console.log('Plotted:', expr, '-> base:', currentBaseLength, '-> B:', currentB, '-> mat:', currentMaterialType, '->', jsExpr);
     return true;
 };
 
@@ -584,21 +1168,76 @@ window.applyBasePreset = function (presetKey, materialType) {
     return window.updateArchitectureBase(expr, materialType);
 };
 
+function preventFormReload(e) {
+    const form = e.target?.closest ? e.target.closest('form') : null;
+    if (form || e.target?.tagName === 'FORM') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+    }
+}
+
 function bindControls() {
+    document.addEventListener('submit', preventFormReload, true);
+
+    const forms = new Set(document.querySelectorAll('form'));
+    ['equation-input', 'breadth-b-input', 'front-wall-input', 'back-wall-input'].forEach((id) => {
+        const el = document.getElementById(id);
+        const parentForm = el?.closest?.('form');
+        if (parentForm) forms.add(parentForm);
+    });
+
+    forms.forEach((form) => {
+        form.setAttribute('novalidate', 'true');
+        form.addEventListener('submit', preventFormReload, true);
+        form.addEventListener('submit', preventFormReload, false);
+    });
+
+    document.querySelectorAll('button').forEach((btn) => {
+        if (btn.getAttribute('type') === 'submit') {
+            btn.setAttribute('type', 'button');
+        }
+    });
+
     const inputEl = document.getElementById('equation-input');
-    const plotBtn = document.getElementById('plot-btn') || document.querySelector('button:not([data-base-preset]):not([data-base-material])');
+    const plotBtn =
+        document.getElementById('plot-btn') ||
+        Array.from(document.querySelectorAll('button')).find((btn) =>
+            /plot\s*base/i.test(btn.textContent || '')
+        ) ||
+        document.querySelector('button:not([data-base-preset]):not([data-base-material]):not([data-front-wall-material]):not([data-back-wall-material])');
 
     if (plotBtn && inputEl) {
         plotBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            window.updateArchitectureBase(inputEl.value, currentMaterialType);
+            window.updateArchitectureBase(inputEl.value, getBaseMaterialSelected());
         });
 
         inputEl.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                window.updateArchitectureBase(inputEl.value, currentMaterialType);
+                window.updateArchitectureBase(inputEl.value, getBaseMaterialSelected());
             }
+        });
+    }
+
+    const baseMatSelect = getBaseMaterialSelectEl();
+    if (baseMatSelect) {
+        baseMatSelect.addEventListener('change', (e) => {
+            window.setBaseMaterial(e.target.value);
+        });
+    }
+
+    const frontMatSelect = getWallMaterialSelectEl('front');
+    if (frontMatSelect) {
+        frontMatSelect.addEventListener('change', (e) => {
+            window.setFrontWallMaterial(e.target.value);
+        });
+    }
+
+    const backMatSelect = getWallMaterialSelectEl('back');
+    if (backMatSelect) {
+        backMatSelect.addEventListener('change', (e) => {
+            window.setBackWallMaterial(e.target.value);
         });
     }
 
@@ -618,11 +1257,59 @@ function bindControls() {
         });
     }
 
+    const { inputEl: frontWallInput, btnEl: frontWallBtn } = getWallControls('front');
+    if (frontWallBtn && frontWallInput) {
+        frontWallBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const fSelect = getWallMaterialSelectEl('front');
+            const fMat = fSelect && fSelect.value ? fSelect.value : currentFrontWallMaterial;
+            if (window.updateFrontWall(frontWallInput.value, fMat)) {
+                console.log('Front wall updated:', frontWallInput.value, fMat);
+                highestUnlockedStep = Math.max(highestUnlockedStep, 3);
+                goToBuildStep(3);
+            }
+        });
+        frontWallInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const fSelect = getWallMaterialSelectEl('front');
+                const fMat = fSelect && fSelect.value ? fSelect.value : currentFrontWallMaterial;
+                if (window.updateFrontWall(frontWallInput.value, fMat)) {
+                    console.log('Front wall updated:', frontWallInput.value, fMat);
+                    highestUnlockedStep = Math.max(highestUnlockedStep, 3);
+                    goToBuildStep(3);
+                }
+            }
+        });
+    }
+
+    const { inputEl: backWallInput, btnEl: backWallBtn } = getWallControls('back');
+    if (backWallBtn && backWallInput) {
+        backWallBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const bSelect = getWallMaterialSelectEl('back');
+            const bMat = bSelect && bSelect.value ? bSelect.value : currentBackWallMaterial;
+            if (window.updateBackWall(backWallInput.value, bMat)) {
+                console.log('Back wall updated:', backWallInput.value, bMat);
+            }
+        });
+        backWallInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const bSelect = getWallMaterialSelectEl('back');
+                const bMat = bSelect && bSelect.value ? bSelect.value : currentBackWallMaterial;
+                if (window.updateBackWall(backWallInput.value, bMat)) {
+                    console.log('Back wall updated:', backWallInput.value, bMat);
+                }
+            }
+        });
+    }
+
     document.querySelectorAll('[data-base-preset]').forEach((el) => {
         el.addEventListener('click', (e) => {
             e.preventDefault();
             const presetKey = el.getAttribute('data-base-preset');
-            window.applyBasePreset(presetKey, currentMaterialType);
+            window.applyBasePreset(presetKey, getBaseMaterialSelected());
         });
     });
 
@@ -633,6 +1320,31 @@ function bindControls() {
             window.setBaseMaterial(mat);
         });
     });
+
+    document.querySelectorAll('[data-front-wall-material]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+            e.preventDefault();
+            const mat = el.getAttribute('data-front-wall-material');
+            window.setFrontWallMaterial(mat);
+        });
+    });
+
+    document.querySelectorAll('[data-back-wall-material]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+            e.preventDefault();
+            const mat = el.getAttribute('data-back-wall-material');
+            window.setBackWallMaterial(mat);
+        });
+    });
+
+    document.querySelectorAll('.step-pill[data-step-target]').forEach((pill) => {
+        pill.addEventListener('click', () => {
+            const step = Number(pill.getAttribute('data-step-target'));
+            goToBuildStep(step);
+        });
+    });
+
+    goToBuildStep(1);
 }
 
 if (document.readyState === 'loading') {
