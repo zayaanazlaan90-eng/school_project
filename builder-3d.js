@@ -5,15 +5,19 @@ const container = document.querySelector('.checker-frame') || document.body;
 if (getComputedStyle(container).position === 'static') {
     container.style.position = 'relative';
 }
+if (container.classList?.contains('checker-frame')) {
+    container.style.backgroundImage = 'none';
+}
 
 const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0xcfe8d5, 0.02);
 
 function getAspect() {
     return container.clientWidth / Math.max(1, container.clientHeight);
 }
 
 const camera = new THREE.PerspectiveCamera(60, getAspect(), 0.1, 1000);
-camera.position.set(6.5, 3.2, 8.5);
+camera.position.set(9.5, 4.8, 12.5);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
@@ -29,7 +33,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.enableZoom = false;
 controls.enablePan = false;
-controls.target.set(-0.6, 4, 0);
+controls.target.set(-1.2, 1.2, 0);
 
 const fixedPolarAngle = controls.getPolarAngle();
 controls.minPolarAngle = fixedPolarAngle;
@@ -38,13 +42,56 @@ controls.update();
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 
-const dirLight = new THREE.DirectionalLight(0x38bdf8, 1.5);
+const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
 dirLight.position.set(4, 8, 5);
 scene.add(dirLight);
 
-const fillLight = new THREE.DirectionalLight(0xffffff, 0.6);
+const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
 fillLight.position.set(-5, 3, -4);
 scene.add(fillLight);
+
+// Lightweight procedural grass ground texture (low GPU cost)
+function createGrassGroundTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#4e8c3a';
+    ctx.fillRect(0, 0, 256, 256);
+
+    const shades = ['#3f782d', '#5c9e44', '#68ab4e', '#468233'];
+    for (let i = 0; i < 2200; i++) {
+        const x = Math.random() * 256;
+        const y = Math.random() * 256;
+        ctx.fillStyle = shades[i % shades.length];
+        ctx.fillRect(x, y, 2, 4);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(28, 28);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+}
+
+// Single green ground instance for 3D depth (no blade particles)
+const depthGroup = new THREE.Group();
+
+const groundGeo = new THREE.PlaneGeometry(80, 80);
+groundGeo.rotateX(-Math.PI / 2);
+const groundMat = new THREE.MeshStandardMaterial({
+    map: createGrassGroundTexture(),
+    roughness: 0.92,
+    metalness: 0.0
+});
+const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+groundMesh.position.y = -0.02;
+depthGroup.add(groundMesh);
+
+scene.add(depthGroup);
 
 // Placeholder spinning cube before an equation is plotted
 const cubeGeometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
@@ -171,7 +218,6 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
     const ctx = canvas.getContext('2d');
 
     if (type === 'concrete') {
-        // Smooth architectural off-white concrete with subtle panel seams
         const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
         grad.addColorStop(0, '#f4f2ee');
         grad.addColorStop(0.5, '#eae6df');
@@ -179,7 +225,6 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // Very fine surface micro-grain so it reads as matte architectural concrete, not flat plastic
         for (let i = 0; i < 3000; i++) {
             const x = Math.random() * canvas.width;
             const y = Math.random() * canvas.height;
@@ -191,7 +236,6 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
             ctx.fillRect(x, y, 2, 2);
         }
 
-        // Subtle curved/stepped architectural panel lines
         const bandCount = 10;
         const bandStep = canvas.height / bandCount;
         for (let i = 1; i < bandCount; i++) {
@@ -219,7 +263,6 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
             ctx.stroke();
         }
     } else {
-        // Vertical plank wood texture
         const plankCount = 12;
         const plankWidth = canvas.width / plankCount;
         const woodPalette = ['#8c5828', '#9b6330', '#7e4d22', '#a66b35'];
@@ -229,7 +272,6 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
             ctx.fillStyle = woodPalette[p % woodPalette.length];
             ctx.fillRect(x0, 0, plankWidth, canvas.height);
 
-            // Subtle vertical wood grain lines
             for (let g = 0; g < 22; g++) {
                 const gx = x0 + Math.random() * plankWidth;
                 ctx.strokeStyle = g % 2 === 0 ? 'rgba(55, 28, 8, 0.16)' : 'rgba(225, 175, 115, 0.10)';
@@ -240,7 +282,6 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
                 ctx.stroke();
             }
 
-            // Plank seam
             ctx.strokeStyle = 'rgba(42, 20, 5, 0.55)';
             ctx.lineWidth = 2;
             ctx.beginPath();
@@ -295,7 +336,7 @@ function buildSculptedBaseGeometry(fn) {
     const depthWidth = Math.min(Math.max(spanLength / PHI, 2.5), 12);
     const halfSpan = spanLength / 2;
 
-    const baseThickness = 1.4;
+    const baseThickness = 0.0001;
     const dynamicMaxRise = Math.min(Math.max(0.8 + Math.log1p(maxAbsY) * 1.15, 0.4), 3.5);
     const scaleY = dynamicMaxRise / maxAbsY;
 
@@ -459,3 +500,5 @@ if (document.readyState === 'loading') {
 } else {
     bindControls();
 }
+
+window.dispatchEvent(new CustomEvent('builder3d:ready'));
