@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const container = document.querySelector('.checker-frame') || document.body;
+if (getComputedStyle(container).position === 'static') {
+    container.style.position = 'relative';
+}
 
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(
-    60,
-    container.clientWidth / Math.max(1, container.clientHeight),
-    0.1,
-    1000
-);
+function getAspect() {
+    return container.clientWidth / Math.max(1, container.clientHeight);
+}
+
+const camera = new THREE.PerspectiveCamera(60, getAspect(), 0.1, 1000);
 camera.position.set(6.5, 3.2, 8.5);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -34,8 +36,7 @@ controls.minPolarAngle = fixedPolarAngle;
 controls.maxPolarAngle = fixedPolarAngle;
 controls.update();
 
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
-scene.add(ambientLight);
+scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 
 const dirLight = new THREE.DirectionalLight(0x38bdf8, 1.5);
 dirLight.position.set(4, 8, 5);
@@ -46,14 +47,14 @@ fillLight.position.set(-5, 3, -4);
 scene.add(fillLight);
 
 // Placeholder spinning cube before an equation is plotted
-const geometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
-const material = new THREE.MeshStandardMaterial({
+const cubeGeometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
+const cubeMaterial = new THREE.MeshStandardMaterial({
     color: 0x00c6ff,
     roughness: 0.35,
     metalness: 0.2
 });
 
-const cube = new THREE.Mesh(geometry, material);
+const cube = new THREE.Mesh(cubeGeometry, cubeMaterial);
 cube.position.set(0, 1.2, 0);
 scene.add(cube);
 
@@ -76,9 +77,18 @@ function animate() {
 }
 animate();
 
+export const BASE_PRESETS = Object.freeze({
+    flat: 'y = 0 * x',
+    ramp: 'y = x',
+    parabola: 'y = x^2',
+    wave: 'y = 3 sin(x)',
+    arch: 'y = -x^2 + 25'
+});
+window.BASE_PRESETS = BASE_PRESETS;
+
 let baseMesh = null;
 let lastEquation = null;
-let currentMaterialType = 'concrete'; // 'concrete' or 'wood'
+let currentMaterialType = 'concrete'; // 'concrete' | 'wood'
 
 function showEquationError(message) {
     const inputEl = document.getElementById('equation-input');
@@ -90,6 +100,18 @@ function showEquationError(message) {
     console.warn(message);
 }
 
+function hasBalancedParentheses(str) {
+    let depth = 0;
+    for (let i = 0; i < str.length; i++) {
+        if (str[i] === '(') depth++;
+        else if (str[i] === ')') {
+            depth--;
+            if (depth < 0) return false;
+        }
+    }
+    return depth === 0;
+}
+
 /**
  * Normalizes math expressions across linear, quadratic, polynomial,
  * trig, exponential, logarithmic, and root functions into safe JS.
@@ -97,36 +119,34 @@ function showEquationError(message) {
 function prepareMathExpression(expr) {
     let cleaned = String(expr || '')
         .trim()
+        .replace(/[\u2212\u2013\u2014]/g, '-')
         .replace(/^(y|f\(x\))\s*=\s*/i, '');
 
     if (!cleaned) return null;
 
     cleaned = cleaned
         .replace(/\^/g, '**')
-        .replace(/(\d)([eE])([+-]?\d)/g, '$1*10**$3')
+        .replace(/(\d)[eE]([+-]?\d+)/g, '$1*10**$2')
         .replace(/X/g, 'x')
         .replace(/\ba\b/g, '2')
         .replace(/(\d)\s*([a-zA-Z(])/g, '$1*$2')
         .replace(/\)\s*([a-zA-Z0-9(])/g, ')*$1')
         .replace(/\bx\s*\(/g, 'x*(');
 
-    // Strip extra trailing closing parentheses if typed by mistake
-    const openCount = (cleaned.match(/\(/g) || []).length;
-    const closeCount = (cleaned.match(/\)/g) || []).length;
-    if (closeCount > openCount) {
-        let extra = closeCount - openCount;
-        while (extra > 0 && cleaned.endsWith(')')) {
-            cleaned = cleaned.slice(0, -1);
-            extra--;
-        }
+    // Disambiguate unary +/- before ** so JS does not throw a SyntaxError
+    cleaned = cleaned.replace(
+        /(^|[+\-*/(])\s*([+\-])\s*([a-zA-Z0-9_.]+|\([^()]+\))\s*\*\*/g,
+        (_, prefix, sign, base) => `${prefix}(${sign}${base})**`
+    );
+
+    if (!hasBalancedParentheses(cleaned)) {
+        return null;
     }
 
-    // Require an equation containing x so plain numbers like "10" are rejected
     if (!/\bx\b/i.test(cleaned)) {
         return null;
     }
 
-    // Reject any letters/words other than x and supported math functions/constants
     const remainder = cleaned
         .replace(/\b(sin|cos|tan|asin|acos|atan|sqrt|cbrt|abs|log|log10|log2|exp|pow|pi|e|x)\b/gi, '')
         .replace(/[0-9+\-*/().\s]/g, '');
@@ -144,7 +164,7 @@ function prepareMathExpression(expr) {
         .replace(/\be\b/gi, 'Math.E');
 }
 
-function createProceduralTexture(type = currentMaterialType) {
+function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
@@ -226,15 +246,11 @@ function createProceduralTexture(type = currentMaterialType) {
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(0.35, 0.35);
+    texture.repeat.set(repeatX, repeatY);
     texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
 }
 
-/**
- * Evaluates fn(x) safely across [-5, 5] and compresses extreme spikes
- * (such as large exponentials or tan(x)) while preserving shape differences.
- */
 function sampleEquationPoints(fn, segments = 120) {
     const points = [];
     for (let i = 0; i <= segments; i++) {
@@ -254,19 +270,12 @@ function sampleEquationPoints(fn, segments = 120) {
     return points;
 }
 
-/**
- * Builds a 3D architectural base whose width (X), depth (Z), base thickness,
- * and top curve (Y) all scale dynamically from any valid equation y = f(x).
- */
 function buildSculptedBaseGeometry(fn) {
     const rawPoints = sampleEquationPoints(fn, 120);
 
     const absValues = rawPoints.map(p => Math.abs(p.yRaw));
     const avgMagnitude = absValues.reduce((sum, v) => sum + v, 0) / absValues.length;
-
-    const minY = Math.min(...rawPoints.map(p => p.yRaw));
-    const maxY = Math.max(...rawPoints.map(p => p.yRaw));
-    const yRange = maxY - minY;
+    const maxAbsY = Math.max(...absValues, 1e-6);
 
     const PHI = 1.61803398875;
 
@@ -274,16 +283,16 @@ function buildSculptedBaseGeometry(fn) {
     const depthWidth = Math.min(Math.max(spanLength / PHI, 2.5), 12);
     const halfSpan = spanLength / 2;
 
-    const baseThickness = Math.min(Math.max(0.25 + Math.log1p(Math.abs(minY)) * 0.45, 0.25), 2.5);
-    const dynamicMaxRise = Math.min(Math.max(0.8 + Math.log1p(yRange) * 1.15, 0.4), 5.5);
-    const scaleY = yRange > 0 ? Math.min(0.5, dynamicMaxRise / yRange) : 0;
+    const baseThickness = 1.4;
+    const dynamicMaxRise = Math.min(Math.max(0.8 + Math.log1p(maxAbsY) * 1.15, 0.4), 3.5);
+    const scaleY = dynamicMaxRise / maxAbsY;
 
     const profileShape = new THREE.Shape();
     profileShape.moveTo(-halfSpan, 0);
 
     for (let i = 0; i < rawPoints.length; i++) {
         const x3D = -halfSpan + rawPoints[i].t * spanLength;
-        const topY = baseThickness + (rawPoints[i].yRaw - minY) * scaleY;
+        const topY = Math.max(0.05, baseThickness + rawPoints[i].yRaw * scaleY);
         profileShape.lineTo(x3D, topY);
     }
 
@@ -306,9 +315,15 @@ function buildSculptedBaseGeometry(fn) {
     return geo;
 }
 
-function renderEquationBase(fn, materialType = currentMaterialType) {
-    currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
+function disposePlaceholderCube() {
+    if (!cube.visible) return;
+    cube.visible = false;
+    scene.remove(cube);
+    cubeGeometry.dispose();
+    cubeMaterial.dispose();
+}
 
+function renderEquationBase(fn, materialType) {
     if (baseMesh) {
         scene.remove(baseMesh);
         baseMesh.geometry.dispose();
@@ -316,12 +331,11 @@ function renderEquationBase(fn, materialType = currentMaterialType) {
         baseMesh.material.dispose();
     }
 
-    cube.visible = false;
+    disposePlaceholderCube();
 
     const sculptedGeometry = buildSculptedBaseGeometry(fn);
-
-    const texture = createProceduralTexture(currentMaterialType);
-    const isWood = currentMaterialType === 'wood';
+    const isWood = materialType === 'wood';
+    const texture = createProceduralTexture(materialType, 0.35, 0.35);
 
     const baseMaterial = new THREE.MeshStandardMaterial({
         map: texture,
@@ -334,16 +348,17 @@ function renderEquationBase(fn, materialType = currentMaterialType) {
 }
 
 window.setBaseMaterial = function (materialType) {
-    currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
+    const nextMaterial = materialType === 'wood' ? 'wood' : 'concrete';
+    currentMaterialType = nextMaterial;
     if (lastEquation) {
-        window.updateArchitectureBase(lastEquation, currentMaterialType);
+        window.updateArchitectureBase(lastEquation, nextMaterial);
     }
 };
 
 window.updateArchitectureBase = function (expr, materialType) {
-    if (materialType) {
-        currentMaterialType = materialType === 'wood' ? 'wood' : 'concrete';
-    }
+    const nextMaterial = materialType
+        ? (materialType === 'wood' ? 'wood' : 'concrete')
+        : currentMaterialType;
 
     const jsExpr = prepareMathExpression(expr);
     if (!jsExpr) {
@@ -354,27 +369,46 @@ window.updateArchitectureBase = function (expr, materialType) {
     let fn;
     try {
         fn = new Function('x', `return (${jsExpr});`);
-    } catch {
-        showEquationError('Invalid math syntax. Check operators and parentheses.');
+    } catch (err) {
+        showEquationError(`Invalid math syntax (${err.message}).`);
         return false;
     }
 
     const testPoints = sampleEquationPoints(fn, 20);
-    const hasNonZeroOrFinite = testPoints.some(p => Number.isFinite(p.yRaw));
+    const hasFinite = testPoints.some(p => Number.isFinite(p.yRaw));
 
-    if (!hasNonZeroOrFinite) {
+    if (!hasFinite) {
         showEquationError('Equation did not produce valid numeric values.');
         return false;
     }
 
+    renderEquationBase(fn, nextMaterial);
+    currentMaterialType = nextMaterial;
     lastEquation = expr;
-    renderEquationBase(fn, currentMaterialType);
+    console.log('Plotted:', expr, '->', jsExpr);
     return true;
 };
 
-document.addEventListener('DOMContentLoaded', () => {
+window.applyBasePreset = function (presetKey, materialType) {
+    const key = String(presetKey || '').toLowerCase();
+    const expr = BASE_PRESETS[key];
+    if (!expr) {
+        showEquationError(`Unknown preset "${presetKey}". Choose flat, ramp, parabola, wave, or arch.`);
+        return false;
+    }
+
     const inputEl = document.getElementById('equation-input');
-    const plotBtn = document.getElementById('plot-btn') || document.querySelector('button');
+    if (inputEl) {
+        inputEl.value = expr;
+        inputEl.setCustomValidity('');
+    }
+
+    return window.updateArchitectureBase(expr, materialType);
+};
+
+function bindControls() {
+    const inputEl = document.getElementById('equation-input');
+    const plotBtn = document.getElementById('plot-btn') || document.querySelector('button:not([data-base-preset])');
 
     if (plotBtn && inputEl) {
         plotBtn.addEventListener('click', (e) => {
@@ -389,4 +423,18 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
-});
+
+    document.querySelectorAll('[data-base-preset]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+            e.preventDefault();
+            const presetKey = el.getAttribute('data-base-preset');
+            window.applyBasePreset(presetKey, currentMaterialType);
+        });
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindControls);
+} else {
+    bindControls();
+}
