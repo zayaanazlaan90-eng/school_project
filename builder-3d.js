@@ -29,7 +29,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.enableZoom = false;
 controls.enablePan = false;
-controls.target.set(-0.6, 1.4, 0);
+controls.target.set(-0.6, 4, 0);
 
 const fixedPolarAngle = controls.getPolarAngle();
 controls.minPolarAngle = fixedPolarAngle;
@@ -171,86 +171,98 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
     const ctx = canvas.getContext('2d');
 
     if (type === 'concrete') {
-        ctx.fillStyle = '#9aa0a8';
+        // Smooth architectural off-white concrete with subtle panel seams
+        const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+        grad.addColorStop(0, '#f4f2ee');
+        grad.addColorStop(0.5, '#eae6df');
+        grad.addColorStop(1, '#ded9d0');
+        ctx.fillStyle = grad;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        for (let i = 0; i < 4500; i++) {
+        // Very fine surface micro-grain so it reads as matte architectural concrete, not flat plastic
+        for (let i = 0; i < 3000; i++) {
             const x = Math.random() * canvas.width;
             const y = Math.random() * canvas.height;
-            const shade = Math.random() > 0.5 ? '255,255,255' : '30,35,42';
-            const alpha = (Math.random() * 0.12).toFixed(3);
-            ctx.fillStyle = `rgba(${shade}, ${alpha})`;
+            const delta = Math.floor(Math.random() * 14) - 7;
+            const r = Math.min(255, Math.max(0, 236 + delta));
+            const g = Math.min(255, Math.max(0, 232 + delta));
+            const b = Math.min(255, Math.max(0, 226 + delta));
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.35)`;
             ctx.fillRect(x, y, 2, 2);
         }
+
+        // Subtle curved/stepped architectural panel lines
+        const bandCount = 10;
+        const bandStep = canvas.height / bandCount;
+        for (let i = 1; i < bandCount; i++) {
+            const yBase = i * bandStep;
+            ctx.strokeStyle = 'rgba(155, 150, 142, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(0, yBase);
+            ctx.bezierCurveTo(
+                canvas.width * 0.35, yBase - 14,
+                canvas.width * 0.65, yBase + 14,
+                canvas.width, yBase - 6
+            );
+            ctx.stroke();
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, yBase + 1.5);
+            ctx.bezierCurveTo(
+                canvas.width * 0.35, yBase - 12.5,
+                canvas.width * 0.65, yBase + 15.5,
+                canvas.width, yBase - 4.5
+            );
+            ctx.stroke();
+        }
     } else {
+        // Vertical plank wood texture
         const plankCount = 12;
         const plankWidth = canvas.width / plankCount;
-        const plankShades = [
-            '#b86328', '#c46c2d', '#a95820', '#bf6829',
-            '#b15e24', '#c97232', '#ab5a22', '#bd6628'
-        ];
+        const woodPalette = ['#8c5828', '#9b6330', '#7e4d22', '#a66b35'];
 
         for (let p = 0; p < plankCount; p++) {
             const x0 = p * plankWidth;
-            const baseColor = plankShades[p % plankShades.length];
-
-            ctx.fillStyle = baseColor;
+            ctx.fillStyle = woodPalette[p % woodPalette.length];
             ctx.fillRect(x0, 0, plankWidth, canvas.height);
 
-            for (let g = 0; g < 26; g++) {
-                const gx = x0 + ((g + 0.5) / 26) * plankWidth + Math.sin(g * 1.7 + p) * 1.5;
+            // Subtle vertical wood grain lines
+            for (let g = 0; g < 22; g++) {
+                const gx = x0 + Math.random() * plankWidth;
+                ctx.strokeStyle = g % 2 === 0 ? 'rgba(55, 28, 8, 0.16)' : 'rgba(225, 175, 115, 0.10)';
+                ctx.lineWidth = 1;
                 ctx.beginPath();
-                ctx.strokeStyle =
-                    g % 2 === 0
-                        ? 'rgba(58, 24, 5, 0.14)'
-                        : 'rgba(245, 168, 96, 0.10)';
-                ctx.lineWidth = g % 3 === 0 ? 1.4 : 0.8;
-
-                for (let y = 0; y <= canvas.height; y += 16) {
-                    const wave = Math.sin(y * 0.025 + p * 1.9 + g) * 2.2;
-                    if (y === 0) ctx.moveTo(gx + wave, y);
-                    else ctx.lineTo(gx + wave, y);
-                }
+                ctx.moveTo(gx, 0);
+                ctx.lineTo(gx + (Math.random() - 0.5) * 4, canvas.height);
                 ctx.stroke();
             }
 
-            if (p % 2 === 1) {
-                const knotY = ((p * 97) % (canvas.height - 80)) + 40;
-                const knotX = x0 + plankWidth * 0.5;
-
-                ctx.save();
-                ctx.translate(knotX, knotY);
-                ctx.scale(0.55, 1.35);
-
-                for (let r = 12; r >= 3; r -= 3) {
-                    ctx.beginPath();
-                    ctx.arc(0, 0, r, 0, Math.PI * 2);
-                    ctx.strokeStyle =
-                        r <= 5
-                            ? 'rgba(42, 16, 4, 0.55)'
-                            : 'rgba(72, 30, 8, 0.25)';
-                    ctx.lineWidth = 1.2;
-                    ctx.stroke();
-                }
-                ctx.restore();
-            }
-
-            ctx.fillStyle = 'rgba(35, 14, 3, 0.65)';
-            ctx.fillRect(x0, 0, 2, canvas.height);
-
-            ctx.fillStyle = 'rgba(255, 195, 130, 0.14)';
-            ctx.fillRect(x0 + 2, 0, 1.5, canvas.height);
+            // Plank seam
+            ctx.strokeStyle = 'rgba(42, 20, 5, 0.55)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x0, 0);
+            ctx.lineTo(x0, canvas.height);
+            ctx.stroke();
         }
     }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(repeatX, repeatY);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
     return texture;
 }
 
+
+/**
+ * Evaluates fn(x) safely across [-5, 5] and compresses extreme spikes
+ * (such as large exponentials or tan(x)) while preserving shape differences.
+ */
 function sampleEquationPoints(fn, segments = 120) {
     const points = [];
     for (let i = 0; i <= segments; i++) {
@@ -283,9 +295,9 @@ function buildSculptedBaseGeometry(fn) {
     const depthWidth = Math.min(Math.max(spanLength / PHI, 2.5), 12);
     const halfSpan = spanLength / 2;
 
-    const baseThickness = 1.4;
-    const dynamicMaxRise = Math.min(Math.max(0.8 + Math.log1p(maxAbsY) * 1.15, 0.4), 3.5);
-    const scaleY = dynamicMaxRise / maxAbsY;
+    const baseThickness = Math.min(Math.max(0.06 + Math.log1p(Math.abs(minY)) * 0.05, 0.06), 0.25);
+    const dynamicMaxRise = Math.min(Math.max(0.15 + Math.log1p(yRange) * 0.2, 0.08), 0.8);
+    const scaleY = yRange > 0 ? Math.min(0.12, dynamicMaxRise / yRange) : 0;
 
     const profileShape = new THREE.Shape();
     profileShape.moveTo(-halfSpan, 0);
@@ -304,8 +316,8 @@ function buildSculptedBaseGeometry(fn) {
         bevelEnabled: true,
         bevelSegments: 2,
         steps: 1,
-        bevelSize: 0.04,
-        bevelThickness: 0.04
+        bevelSize: 0.015,
+        bevelThickness: 0.015
     };
 
     const geo = new THREE.ExtrudeGeometry(profileShape, extrudeSettings);
@@ -346,14 +358,6 @@ function renderEquationBase(fn, materialType) {
     baseMesh = new THREE.Mesh(sculptedGeometry, baseMaterial);
     scene.add(baseMesh);
 }
-
-window.setBaseMaterial = function (materialType) {
-    const nextMaterial = materialType === 'wood' ? 'wood' : 'concrete';
-    currentMaterialType = nextMaterial;
-    if (lastEquation) {
-        window.updateArchitectureBase(lastEquation, nextMaterial);
-    }
-};
 
 window.updateArchitectureBase = function (expr, materialType) {
     const nextMaterial = materialType
