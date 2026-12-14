@@ -253,11 +253,11 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(repeatX, repeatY);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.needsUpdate = true;
     return texture;
 }
-
 
 /**
  * Evaluates fn(x) safely across [-5, 5] and compresses extreme spikes
@@ -295,9 +295,9 @@ function buildSculptedBaseGeometry(fn) {
     const depthWidth = Math.min(Math.max(spanLength / PHI, 2.5), 12);
     const halfSpan = spanLength / 2;
 
-    const baseThickness = Math.min(Math.max(0.06 + Math.log1p(Math.abs(minY)) * 0.05, 0.06), 0.25);
-    const dynamicMaxRise = Math.min(Math.max(0.15 + Math.log1p(yRange) * 0.2, 0.08), 0.8);
-    const scaleY = yRange > 0 ? Math.min(0.12, dynamicMaxRise / yRange) : 0;
+    const baseThickness = 1.4;
+    const dynamicMaxRise = Math.min(Math.max(0.8 + Math.log1p(maxAbsY) * 1.15, 0.4), 3.5);
+    const scaleY = dynamicMaxRise / maxAbsY;
 
     const profileShape = new THREE.Shape();
     profileShape.moveTo(-halfSpan, 0);
@@ -316,8 +316,8 @@ function buildSculptedBaseGeometry(fn) {
         bevelEnabled: true,
         bevelSegments: 2,
         steps: 1,
-        bevelSize: 0.015,
-        bevelThickness: 0.015
+        bevelSize: 0.04,
+        bevelThickness: 0.04
     };
 
     const geo = new THREE.ExtrudeGeometry(profileShape, extrudeSettings);
@@ -358,6 +358,15 @@ function renderEquationBase(fn, materialType) {
     baseMesh = new THREE.Mesh(sculptedGeometry, baseMaterial);
     scene.add(baseMesh);
 }
+
+window.setBaseMaterial = function (materialType) {
+    const nextMaterial = materialType === 'wood' ? 'wood' : 'concrete';
+    currentMaterialType = nextMaterial;
+    if (lastEquation) {
+        return window.updateArchitectureBase(lastEquation, nextMaterial);
+    }
+    return true;
+};
 
 window.updateArchitectureBase = function (expr, materialType) {
     const nextMaterial = materialType
@@ -412,7 +421,7 @@ window.applyBasePreset = function (presetKey, materialType) {
 
 function bindControls() {
     const inputEl = document.getElementById('equation-input');
-    const plotBtn = document.getElementById('plot-btn') || document.querySelector('button:not([data-base-preset])');
+    const plotBtn = document.getElementById('plot-btn') || document.querySelector('button:not([data-base-preset]):not([data-base-material])');
 
     if (plotBtn && inputEl) {
         plotBtn.addEventListener('click', (e) => {
@@ -433,6 +442,14 @@ function bindControls() {
             e.preventDefault();
             const presetKey = el.getAttribute('data-base-preset');
             window.applyBasePreset(presetKey, currentMaterialType);
+        });
+    });
+
+    document.querySelectorAll('[data-base-material]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+            e.preventDefault();
+            const mat = el.getAttribute('data-base-material');
+            window.setBaseMaterial(mat);
         });
     });
 }
