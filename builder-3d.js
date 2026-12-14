@@ -11,7 +11,11 @@ const camera = new THREE.PerspectiveCamera(
     0.1,
     1000
 );
+<<<<<<< HEAD
 camera.position.set(5, 6.2, 8);
+=======
+camera.position.set(6.5, 3.2, 8.5);
+>>>>>>> 0692229f936e0949632e278518ca5272f3c82cc8
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
@@ -25,8 +29,18 @@ container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+<<<<<<< HEAD
 controls.enableZoom = true;
 controls.target.set(0, 1.2, 0);
+=======
+controls.enableZoom = false;
+controls.enablePan = false;
+controls.target.set(-0.6, 1.4, 0);
+
+const fixedPolarAngle = controls.getPolarAngle();
+controls.minPolarAngle = fixedPolarAngle;
+controls.maxPolarAngle = fixedPolarAngle;
+>>>>>>> 0692229f936e0949632e278518ca5272f3c82cc8
 controls.update();
 
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
