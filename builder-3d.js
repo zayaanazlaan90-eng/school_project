@@ -11,7 +11,7 @@ const camera = new THREE.PerspectiveCamera(
     0.1,
     1000
 );
-camera.position.set(5, 6.2, 2);
+camera.position.set(6.5, 3.2, 8.5);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
@@ -27,7 +27,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.enableZoom = false;
 controls.enablePan = false;
-controls.target.set(0, 1.5, 0);
+controls.target.set(-0.6, 1.4, 0);
 
 const fixedPolarAngle = controls.getPolarAngle();
 controls.minPolarAngle = fixedPolarAngle;
