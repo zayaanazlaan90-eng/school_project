@@ -26,7 +26,12 @@ container.appendChild(renderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.enableZoom = false;
+controls.enablePan = false;
 controls.target.set(0, 1.5, 0);
+
+const fixedPolarAngle = controls.getPolarAngle();
+controls.minPolarAngle = fixedPolarAngle;
+controls.maxPolarAngle = fixedPolarAngle;
 controls.update();
 
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
