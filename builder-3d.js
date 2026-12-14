@@ -135,7 +135,10 @@ window.BASE_PRESETS = BASE_PRESETS;
 
 let baseMesh = null;
 let lastEquation = null;
+let lastCompiledFn = null;
 let currentMaterialType = 'concrete'; // 'concrete' | 'wood'
+let currentBaseLength = 5;
+let currentB = 4.5; // Breadth parameter B in 0 <= z <= B
 
 function showEquationError(message) {
     const inputEl = document.getElementById('equation-input');
@@ -145,6 +148,57 @@ function showEquationError(message) {
         inputEl.addEventListener('input', () => inputEl.setCustomValidity(''), { once: true });
     }
     console.warn(message);
+}
+
+function getBreadthInputEl() {
+    return (
+        document.getElementById('breadth-b-input') ||
+        document.getElementById('breadth-input') ||
+        document.querySelector('[data-breadth-b]')
+    );
+}
+
+function ensureBreadthInputBeneathEquation() {
+    let breadthEl = getBreadthInputEl();
+    if (breadthEl) return breadthEl;
+
+    const eqInput = document.getElementById('equation-input');
+    if (!eqInput || !eqInput.parentElement) return null;
+
+    const wrapper = document.createElement('div');
+    wrapper.style.marginTop = '10px';
+    wrapper.style.display = 'flex';
+    wrapper.style.flexDirection = 'column';
+    wrapper.style.gap = '4px';
+
+    const label = document.createElement('label');
+    label.htmlFor = 'breadth-b-input';
+    label.textContent = 'Breadth B (0 ≤ z ≤ B)';
+    label.style.fontSize = '12px';
+    label.style.opacity = '0.85';
+    label.style.color = '#cbd5e1';
+
+    breadthEl = document.createElement('input');
+    breadthEl.id = 'breadth-b-input';
+    breadthEl.type = 'number';
+    breadthEl.step = '0.5';
+    breadthEl.min = '0.5';
+    breadthEl.max = '24';
+    breadthEl.placeholder = 'e.g. 4.5';
+    breadthEl.value = String(currentB);
+    breadthEl.style.width = '100%';
+    breadthEl.style.boxSizing = 'border-box';
+    breadthEl.style.padding = '8px 10px';
+    breadthEl.style.borderRadius = '8px';
+    breadthEl.style.border = '1px solid rgba(148, 163, 184, 0.35)';
+    breadthEl.style.background = 'rgba(15, 23, 42, 0.75)';
+    breadthEl.style.color = '#f8fafc';
+
+    wrapper.appendChild(label);
+    wrapper.appendChild(breadthEl);
+
+    eqInput.insertAdjacentElement('afterend', wrapper);
+    return breadthEl;
 }
 
 function hasBalancedParentheses(str) {
@@ -159,6 +213,40 @@ function hasBalancedParentheses(str) {
     return depth === 0;
 }
 
+function extractBaseLength(expr) {
+    const raw = String(expr || '');
+    const explicitBase = raw.match(/\bbase(?:\s*length)?\s*(?:=|:|is)?\s*(\d+(?:\.\d+)?)/i);
+    if (explicitBase) {
+        const val = Number(explicitBase[1]);
+        if (Number.isFinite(val) && val > 0) return Math.min(val, 50);
+    }
+
+    const callMatch = raw.match(/[a-zA-Z0-9_.]+\s*\(\s*(\d+(?:\.\d+)?)\s*\)/);
+    if (callMatch) {
+        const val = Number(callMatch[1]);
+        if (Number.isFinite(val) && val > 0) return Math.min(val, 50);
+    }
+
+    return 5;
+}
+
+function extractBreadthB(expr) {
+    const raw = String(expr || '');
+    const bMatch = raw.match(/(?:,\s*|\s+|\b)B\s*=\s*(\d+(?:\.\d+)?)/);
+    if (bMatch) {
+        const val = Number(bMatch[1]);
+        if (Number.isFinite(val) && val > 0) return Math.min(Math.max(val, 0.5), 24.0);
+    }
+
+    const breadthEl = getBreadthInputEl();
+    if (breadthEl && breadthEl.value !== '') {
+        const domVal = Number(breadthEl.value);
+        if (Number.isFinite(domVal) && domVal > 0) return Math.min(Math.max(domVal, 0.5), 24.0);
+    }
+
+    return currentB;
+}
+
 /**
  * Normalizes math expressions across linear, quadratic, polynomial,
  * trig, exponential, logarithmic, and root functions into safe JS.
@@ -167,9 +255,26 @@ function prepareMathExpression(expr) {
     let cleaned = String(expr || '')
         .trim()
         .replace(/[\u2212\u2013\u2014]/g, '-')
-        .replace(/^(y|f\(x\))\s*=\s*/i, '');
+        .replace(/(?:,\s*|\s+|\b)B\s*=\s*\d+(?:\.\d+)?/g, '')
+        .replace(/\bbase(?:\s*length)?\s*(?:=|:|is)?\s*\d+(?:\.\d+)?/gi, '')
+        .replace(/=\s*-?\d+(?:\.\d+)?\s*$/, '')
+        .replace(/^(y|f\(x\))\s*=\s*/i, '')
+        .trim();
 
     if (!cleaned) return null;
+
+    if (!/\bx\b/i.test(cleaned)) {
+        const evalForm = cleaned.match(
+            /^([+-]?\s*\d+(?:\.\d+)?)\s*\*?\s*\(\s*(\d+(?:\.\d+)?)\s*\)\s*(.*)$/
+        );
+        if (evalForm) {
+            const slope = Number(evalForm[1].replace(/\s+/g, ''));
+            const rest = evalForm[3].trim();
+            if (Number.isFinite(slope)) {
+                cleaned = `${slope}*x${rest ? ' ' + rest : ''}`;
+            }
+        }
+    }
 
     cleaned = cleaned
         .replace(/\^/g, '**')
@@ -301,14 +406,15 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
 }
 
 /**
- * Evaluates fn(x) safely across [-5, 5] and compresses extreme spikes
- * (such as large exponentials or tan(x)) while preserving shape differences.
+ * Evaluates fn(x) safely across [0, baseLength] and compresses extreme spikes
+ * while preserving shape differences.
  */
-function sampleEquationPoints(fn, segments = 120) {
+function sampleEquationPoints(fn, segments = 120, baseLength = currentBaseLength) {
     const points = [];
+    const spanX = Math.max(0.5, Number(baseLength) || 5);
     for (let i = 0; i <= segments; i++) {
         const t = i / segments;
-        const xMath = -5 + t * 10;
+        const xMath = t * spanX;
         let rawY = 0;
         try {
             const val = Number(fn(xMath));
@@ -323,48 +429,41 @@ function sampleEquationPoints(fn, segments = 120) {
     return points;
 }
 
-function buildSculptedBaseGeometry(fn) {
-    const rawPoints = sampleEquationPoints(fn, 120);
+function buildSculptedBaseGeometry(fn, breadthB = currentB) {
+    const baseLength = currentBaseLength;
+    const rawPoints = sampleEquationPoints(fn, 200, baseLength);
 
-    const absValues = rawPoints.map(p => Math.abs(p.yRaw));
-    const avgMagnitude = absValues.reduce((sum, v) => sum + v, 0) / absValues.length;
-    const maxAbsY = Math.max(...absValues, 1e-6);
-
-    const PHI = 1.61803398875;
-
-    const spanLength = Math.min(Math.max(4 + Math.log1p(avgMagnitude) * 3.2, 4), 18);
-    const depthWidth = Math.min(Math.max(spanLength / PHI, 2.5), 12);
+    // 0 <= z <= B maps to extrusion depth B along Z without altering X length or Y height/slope
+    const spanLength = Math.min(Math.max(baseLength * 1.2, 2.0), 24.0);
+    const depthWidth = Math.min(Math.max(Number(breadthB) || 4.5, 0.5), 24.0);
     const halfSpan = spanLength / 2;
 
-    const baseThickness = 0.0001;
-    const dynamicMaxRise = Math.min(Math.max(0.8 + Math.log1p(maxAbsY) * 1.15, 0.4), 3.5);
-    const scaleY = dynamicMaxRise / maxAbsY;
+    const minRawY = Math.min(...rawPoints.map(p => p.yRaw));
+    const lift = minRawY < 0 ? -minRawY : 0;
+
+    const shiftedVals = rawPoints.map(p => p.yRaw + lift);
+    const maxShifted = Math.max(...shiftedVals, 1e-6);
+    const scaleY = maxShifted > 60 ? (4.8 / maxShifted) : 0.08;
 
     const profileShape = new THREE.Shape();
     profileShape.moveTo(-halfSpan, 0);
 
     for (let i = 0; i < rawPoints.length; i++) {
         const x3D = -halfSpan + rawPoints[i].t * spanLength;
-        const topY = Math.max(0.05, baseThickness + rawPoints[i].yRaw * scaleY);
-        profileShape.lineTo(x3D, topY);
+        const y3D = Math.max(0.05, (rawPoints[i].yRaw + lift) * scaleY);
+        profileShape.lineTo(x3D, y3D);
     }
 
     profileShape.lineTo(halfSpan, 0);
     profileShape.closePath();
 
-    const extrudeSettings = {
+    const geo = new THREE.ExtrudeGeometry(profileShape, {
         depth: depthWidth,
-        bevelEnabled: true,
-        bevelSegments: 2,
-        steps: 1,
-        bevelSize: 0.04,
-        bevelThickness: 0.04
-    };
+        bevelEnabled: false,
+        steps: 1
+    });
 
-    const geo = new THREE.ExtrudeGeometry(profileShape, extrudeSettings);
     geo.translate(0, 0, -depthWidth / 2);
-    geo.computeVertexNormals();
-
     return geo;
 }
 
@@ -376,7 +475,7 @@ function disposePlaceholderCube() {
     cubeMaterial.dispose();
 }
 
-function renderEquationBase(fn, materialType) {
+function renderEquationBase(fn, materialType, breadthB = currentB) {
     if (baseMesh) {
         scene.remove(baseMesh);
         baseMesh.geometry.dispose();
@@ -386,7 +485,7 @@ function renderEquationBase(fn, materialType) {
 
     disposePlaceholderCube();
 
-    const sculptedGeometry = buildSculptedBaseGeometry(fn);
+    const sculptedGeometry = buildSculptedBaseGeometry(fn, breadthB);
     const isWood = materialType === 'wood';
     const texture = createProceduralTexture(materialType, 0.35, 0.35);
 
@@ -399,6 +498,22 @@ function renderEquationBase(fn, materialType) {
     baseMesh = new THREE.Mesh(sculptedGeometry, baseMaterial);
     scene.add(baseMesh);
 }
+
+window.setBreadthB = function (bValue) {
+    const parsed = Number(bValue);
+    if (!Number.isFinite(parsed) || parsed <= 0) return false;
+    currentB = Math.min(Math.max(parsed, 0.5), 24.0);
+
+    const breadthEl = getBreadthInputEl();
+    if (breadthEl && document.activeElement !== breadthEl) {
+        breadthEl.value = String(currentB);
+    }
+
+    if (lastCompiledFn) {
+        renderEquationBase(lastCompiledFn, currentMaterialType, currentB);
+    }
+    return true;
+};
 
 window.setBaseMaterial = function (materialType) {
     const nextMaterial = materialType === 'wood' ? 'wood' : 'concrete';
@@ -416,7 +531,7 @@ window.updateArchitectureBase = function (expr, materialType) {
 
     const jsExpr = prepareMathExpression(expr);
     if (!jsExpr) {
-        showEquationError('Enter a valid math equation in terms of x (e.g. y = 3 sin(x), y = x^2, y = 2x + 3).');
+        showEquationError('Enter a valid math equation in terms of x (e.g. y = 4(5) + 10 = 30, y = 4(10) + 10 = 50).');
         return false;
     }
 
@@ -428,7 +543,15 @@ window.updateArchitectureBase = function (expr, materialType) {
         return false;
     }
 
-    const testPoints = sampleEquationPoints(fn, 20);
+    currentBaseLength = extractBaseLength(expr);
+    currentB = extractBreadthB(expr);
+
+    const breadthEl = getBreadthInputEl();
+    if (breadthEl && document.activeElement !== breadthEl) {
+        breadthEl.value = String(currentB);
+    }
+
+    const testPoints = sampleEquationPoints(fn, 20, currentBaseLength);
     const hasFinite = testPoints.some(p => Number.isFinite(p.yRaw));
 
     if (!hasFinite) {
@@ -436,10 +559,11 @@ window.updateArchitectureBase = function (expr, materialType) {
         return false;
     }
 
-    renderEquationBase(fn, nextMaterial);
+    lastCompiledFn = fn;
+    renderEquationBase(fn, nextMaterial, currentB);
     currentMaterialType = nextMaterial;
     lastEquation = expr;
-    console.log('Plotted:', expr, '->', jsExpr);
+    console.log('Plotted:', expr, '-> base:', currentBaseLength, '-> B:', currentB, '->', jsExpr);
     return true;
 };
 
@@ -474,6 +598,22 @@ function bindControls() {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 window.updateArchitectureBase(inputEl.value, currentMaterialType);
+            }
+        });
+    }
+
+    const breadthEl = ensureBreadthInputBeneathEquation();
+    if (breadthEl) {
+        breadthEl.addEventListener('input', (e) => {
+            window.setBreadthB(e.target.value);
+        });
+        breadthEl.addEventListener('change', (e) => {
+            window.setBreadthB(e.target.value);
+        });
+        breadthEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                window.setBreadthB(e.target.value);
             }
         });
     }
