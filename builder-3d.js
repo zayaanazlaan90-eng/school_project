@@ -10,18 +10,20 @@ if (container.classList?.contains('checker-frame')) {
 }
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xcfe8d5, 0.02);
+scene.fog = new THREE.FogExp2(0xcfe8d5, 0.015);
 
 function getAspect() {
     return container.clientWidth / Math.max(1, container.clientHeight);
 }
 
-const camera = new THREE.PerspectiveCamera(60, getAspect(), 0.1, 1000);
-camera.position.set(9.5, 4.8, 12.5);
+const camera = new THREE.PerspectiveCamera(55, getAspect(), 0.1, 1000);
+camera.position.set(10.5, 5.6, 13.5);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setSize(container.clientWidth, container.clientHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 renderer.domElement.style.position = 'absolute';
 renderer.domElement.style.inset = '0';
@@ -31,23 +33,31 @@ container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.enableZoom = false;
-controls.enablePan = false;
-controls.target.set(-1.2, 1.2, 0);
-
-const fixedPolarAngle = controls.getPolarAngle();
-controls.minPolarAngle = fixedPolarAngle;
-controls.maxPolarAngle = fixedPolarAngle;
+controls.dampingFactor = 0.07;
+controls.enableZoom = true;
+controls.minDistance = 4;
+controls.maxDistance = 45;
+controls.enablePan = true;
+controls.target.set(-0.6, 1.4, 0);
 controls.update();
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+scene.add(new THREE.AmbientLight(0xffffff, 0.82));
 
-const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
-dirLight.position.set(4, 8, 5);
+const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.5);
+dirLight.position.set(6, 11, 7);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.near = 1;
+dirLight.shadow.camera.far = 45;
+const d = 14;
+dirLight.shadow.camera.left = -d;
+dirLight.shadow.camera.right = d;
+dirLight.shadow.camera.top = d;
+dirLight.shadow.camera.bottom = -d;
 scene.add(dirLight);
 
 const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
-fillLight.position.set(-5, 3, -4);
+fillLight.position.set(-6, 4, -5);
 scene.add(fillLight);
 
 function createGrassGroundTexture() {
@@ -70,14 +80,14 @@ function createGrassGroundTexture() {
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(28, 28);
+    texture.repeat.set(32, 32);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.needsUpdate = true;
     return texture;
 }
 
 const depthGroup = new THREE.Group();
-const groundGeo = new THREE.PlaneGeometry(80, 80);
+const groundGeo = new THREE.PlaneGeometry(100, 100);
 groundGeo.rotateX(-Math.PI / 2);
 const groundMat = new THREE.MeshStandardMaterial({
     map: createGrassGroundTexture(),
@@ -86,7 +96,15 @@ const groundMat = new THREE.MeshStandardMaterial({
 });
 const groundMesh = new THREE.Mesh(groundGeo, groundMat);
 groundMesh.position.y = -0.02;
+groundMesh.receiveShadow = true;
 depthGroup.add(groundMesh);
+
+const gridHelper = new THREE.GridHelper(24, 24, 0x1e293b, 0x334155);
+gridHelper.position.y = 0.005;
+gridHelper.material.transparent = true;
+gridHelper.material.opacity = 0.22;
+depthGroup.add(gridHelper);
+
 scene.add(depthGroup);
 
 const cubeGeometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
@@ -97,6 +115,7 @@ const cubeMaterial = new THREE.MeshStandardMaterial({
 });
 const cube = new THREE.Mesh(cubeGeometry, cubeMaterial);
 cube.position.set(0, 1.2, 0);
+cube.castShadow = true;
 scene.add(cube);
 
 window.addEventListener('resize', () => {
@@ -133,16 +152,36 @@ const WALL_GLASS_TYPES = new Set(['glass', 'normal-glass']);
 let baseMesh = null;
 let frontWallMesh = null;
 let backWallMesh = null;
+let leftWallMesh = null;
+let rightWallMesh = null;
+
 let lastEquation = null;
 let lastCompiledFn = null;
 let lastFrontWallExpr = null;
 let lastBackWallExpr = null;
+let lastLeftWallExpr = null;
+let lastRightWallExpr = null;
+
 let currentMaterialType = 'concrete';
 let currentFrontWallMaterial = 'glass';
 let currentBackWallMaterial = 'glass';
+let currentLeftWallMaterial = 'glass';
+let currentRightWallMaterial = 'glass';
+
+// Independent BASE slider state
 let currentBaseLength = 5;
-let currentB = 4.5; // Breadth parameter B in 0 <= z <= B
-let highestUnlockedStep = 1;
+let currentB = 4.5;
+let currentHeightScaleOverride = null;
+let currentWallHeightFactor = 1.0;
+
+// Independent ROOF slider state
+let roofLengthOverride = null;
+let roofBreadthOverride = null;
+let roofHeightScaleOverride = null;
+let roofWallHeightFactor = null;
+let activeSliderTarget = 'base'; // 'base' | 'roof'
+
+let highestUnlockedStep = 5;
 
 let activeBaseMetrics = {
     spanLength: 6,
@@ -152,13 +191,43 @@ let activeBaseMetrics = {
     lift: 0,
     scaleY: 0.08,
     baseLength: 5,
-    evalTopY: () => 0.05
+    evalTopY: () => 0.02
 };
 
-function goToBuildStep(stepNumber) {
-    const targetStep = Math.min(Math.max(Number(stepNumber) || 1, 1), highestUnlockedStep);
+function detachRoofFromBase() {
+    if (roofLengthOverride === null) roofLengthOverride = currentBaseLength;
+    if (roofBreadthOverride === null) roofBreadthOverride = currentB;
+    if (roofHeightScaleOverride === null) roofHeightScaleOverride = activeBaseMetrics.scaleY;
+    if (roofWallHeightFactor === null) roofWallHeightFactor = currentWallHeightFactor;
+}
 
-    [1, 2, 3].forEach((step) => {
+function getEffectiveRoofMetrics() {
+    const baseLen = roofLengthOverride !== null ? roofLengthOverride : currentBaseLength;
+    const absLen = Math.max(0.5, Math.abs(Number.isFinite(baseLen) && baseLen !== 0 ? baseLen : 5));
+    const spanLength = Math.min(Math.max(absLen * 1.2, 2.0), 24.0);
+
+    const breadthVal = roofBreadthOverride !== null ? roofBreadthOverride : currentB;
+    const absBreadth = Math.abs(Number.isFinite(breadthVal) && breadthVal !== 0 ? breadthVal : 4.5);
+    const depthWidth = Math.min(Math.max(absBreadth, 0.5), 24.0);
+
+    const scaleY = roofHeightScaleOverride !== null ? roofHeightScaleOverride : activeBaseMetrics.scaleY;
+    const wallFactor = roofWallHeightFactor !== null ? roofWallHeightFactor : currentWallHeightFactor;
+
+    return {
+        spanLength,
+        depthWidth,
+        halfSpan: spanLength / 2,
+        baseLength: absLen,
+        scaleY,
+        wallFactor,
+        maxHeight: activeBaseMetrics.maxHeight
+    };
+}
+
+function goToBuildStep(stepNumber) {
+    const targetStep = Math.min(Math.max(Number(stepNumber) || 1, 1), 6);
+
+    [1, 2, 3, 4, 5, 6].forEach((step) => {
         const panel = document.getElementById(`step-panel-${step}`);
         if (panel) {
             panel.hidden = step !== targetStep;
@@ -167,11 +236,10 @@ function goToBuildStep(stepNumber) {
 
     document.querySelectorAll('.step-pill').forEach((pill) => {
         const step = Number(pill.getAttribute('data-step-target'));
-        const isUnlocked = step <= highestUnlockedStep;
-        pill.disabled = !isUnlocked;
-        pill.classList.toggle('is-locked', !isUnlocked);
+        pill.disabled = false;
+        pill.classList.remove('is-locked');
         pill.classList.toggle('is-active', step === targetStep);
-        pill.classList.toggle('is-done', isUnlocked && step < targetStep);
+        pill.classList.toggle('is-done', step < targetStep);
     });
 
     if (window.lucide) {
@@ -213,18 +281,38 @@ function getBaseMaterialSelectEl() {
 }
 
 function getWallMaterialSelectEl(which) {
-    const isFront = which === 'front';
-    const byId = isFront
-        ? (document.getElementById('front-wall-material-select') ||
-            document.getElementById('front-wall-material') ||
-            document.querySelector('select[data-front-wall-material-select]'))
-        : (document.getElementById('back-wall-material-select') ||
-            document.getElementById('back-wall-material') ||
-            document.querySelector('select[data-back-wall-material-select]'));
-    if (byId) return byId;
+    const config = {
+        front: {
+            ids: ['front-wall-material-select', 'front-wall-material'],
+            attr: 'select[data-front-wall-material-select]',
+            panelId: 'step-panel-2'
+        },
+        back: {
+            ids: ['back-wall-material-select', 'back-wall-material'],
+            attr: 'select[data-back-wall-material-select]',
+            panelId: 'step-panel-3'
+        },
+        left: {
+            ids: ['left-wall-material-select', 'left-wall-material'],
+            attr: 'select[data-left-wall-material-select]',
+            panelId: 'step-panel-4'
+        },
+        right: {
+            ids: ['right-wall-material-select', 'right-wall-material'],
+            attr: 'select[data-right-wall-material-select]',
+            panelId: 'step-panel-5'
+        }
+    }[which];
+    if (!config) return null;
 
-    const panelId = isFront ? 'step-panel-2' : 'step-panel-3';
-    const panel = document.getElementById(panelId);
+    for (const id of config.ids) {
+        const el = document.getElementById(id);
+        if (el) return el;
+    }
+    const attrEl = document.querySelector(config.attr);
+    if (attrEl) return attrEl;
+
+    const panel = document.getElementById(config.panelId);
     if (!panel) return null;
     const selects = Array.from(panel.querySelectorAll('select'));
     return selects[0] || null;
@@ -240,18 +328,25 @@ function getBaseMaterialSelected() {
 window.getBaseMaterialSelected = getBaseMaterialSelected;
 
 function getWallControls(which) {
-    const isFront = which === 'front';
-    const panel = document.getElementById(isFront ? 'step-panel-2' : 'step-panel-3');
+    const config = {
+        front: { panelId: 'step-panel-2', inputId: 'front-wall-input', btnId: 'build-front-wall-btn', altBtnId: 'front-wall-btn', matAttr: '[data-front-wall-material]' },
+        back: { panelId: 'step-panel-3', inputId: 'back-wall-input', btnId: 'build-back-wall-btn', altBtnId: 'back-wall-btn', matAttr: '[data-back-wall-material]' },
+        left: { panelId: 'step-panel-4', inputId: 'left-wall-input', btnId: 'build-left-wall-btn', altBtnId: 'left-wall-btn', matAttr: '[data-left-wall-material]' },
+        right: { panelId: 'step-panel-5', inputId: 'right-wall-input', btnId: 'build-right-wall-btn', altBtnId: 'right-wall-btn', matAttr: '[data-right-wall-material]' }
+    }[which];
+    if (!config) return { inputEl: null, btnEl: null };
 
+    const panel = document.getElementById(config.panelId);
     const inputEl =
-        document.getElementById(isFront ? 'front-wall-input' : 'back-wall-input') ||
+        document.getElementById(config.inputId) ||
         panel?.querySelector('input[type="text"], input:not([type="number"]):not([type="hidden"])') ||
         panel?.querySelector('input') ||
         null;
 
     const btnEl =
-        document.getElementById(isFront ? 'front-wall-btn' : 'back-wall-btn') ||
-        panel?.querySelector('button[type="submit"], button:not([data-front-wall-material]):not([data-back-wall-material])') ||
+        document.getElementById(config.btnId) ||
+        document.getElementById(config.altBtnId) ||
+        panel?.querySelector(`button[type="submit"], button:not(${config.matAttr}):not(.btn-step-back)`) ||
         null;
 
     return { inputEl, btnEl };
@@ -276,63 +371,14 @@ function getBaseMaterialParams(materialType) {
 
 function showEquationError(message, inputEl = null) {
     const targetInput = inputEl || document.getElementById('equation-input');
-    if (targetInput) {
+    if (targetInput && typeof targetInput.setCustomValidity === 'function') {
         targetInput.setCustomValidity(message);
-        targetInput.reportValidity();
+        if (typeof targetInput.reportValidity === 'function') {
+            targetInput.reportValidity();
+        }
         targetInput.addEventListener('input', () => targetInput.setCustomValidity(''), { once: true });
     }
     console.warn(message);
-}
-
-function getBreadthInputEl() {
-    return (
-        document.getElementById('breadth-b-input') ||
-        document.getElementById('breadth-input') ||
-        document.querySelector('[data-breadth-b]')
-    );
-}
-
-function ensureBreadthInputBeneathEquation() {
-    let breadthEl = getBreadthInputEl();
-    if (breadthEl) return breadthEl;
-
-    const eqInput = document.getElementById('equation-input');
-    if (!eqInput || !eqInput.parentElement) return null;
-
-    const wrapper = document.createElement('div');
-    wrapper.style.marginTop = '10px';
-    wrapper.style.display = 'flex';
-    wrapper.style.flexDirection = 'column';
-    wrapper.style.gap = '4px';
-
-    const label = document.createElement('label');
-    label.htmlFor = 'breadth-b-input';
-    label.textContent = 'Breadth B (0 ≤ z ≤ B)';
-    label.style.fontSize = '12px';
-    label.style.opacity = '0.85';
-    label.style.color = '#cbd5e1';
-
-    breadthEl = document.createElement('input');
-    breadthEl.id = 'breadth-b-input';
-    breadthEl.type = 'number';
-    breadthEl.step = '0.5';
-    breadthEl.min = '0.5';
-    breadthEl.max = '24';
-    breadthEl.placeholder = 'e.g. 4.5';
-    breadthEl.value = String(currentB);
-    breadthEl.style.width = '100%';
-    breadthEl.style.boxSizing = 'border-box';
-    breadthEl.style.padding = '8px 10px';
-    breadthEl.style.borderRadius = '8px';
-    breadthEl.style.border = '1px solid rgba(148, 163, 184, 0.35)';
-    breadthEl.style.background = 'rgba(15, 23, 42, 0.75)';
-    breadthEl.style.color = '#f8fafc';
-
-    wrapper.appendChild(label);
-    wrapper.appendChild(breadthEl);
-
-    eqInput.insertAdjacentElement('afterend', wrapper);
-    return breadthEl;
 }
 
 function hasBalancedParentheses(str) {
@@ -347,48 +393,12 @@ function hasBalancedParentheses(str) {
     return depth === 0;
 }
 
-function extractBaseLength(expr) {
-    const raw = String(expr || '');
-    const explicitBase = raw.match(/\bbase(?:\s*length)?\s*(?:=|:|is)?\s*(\d+(?:\.\d+)?)/i);
-    if (explicitBase) {
-        const val = Number(explicitBase[1]);
-        if (Number.isFinite(val) && val > 0) return Math.min(val, 50);
-    }
-
-    const callMatch = raw.match(/[a-zA-Z0-9_.]+\s*\(\s*(\d+(?:\.\d+)?)\s*\)/);
-    if (callMatch) {
-        const val = Number(callMatch[1]);
-        if (Number.isFinite(val) && val > 0) return Math.min(val, 50);
-    }
-
-    return 5;
-}
-
-function extractBreadthB(expr) {
-    const raw = String(expr || '');
-    const bMatch = raw.match(/(?:,\s*|\s+|\b)B\s*=\s*(\d+(?:\.\d+)?)/);
-    if (bMatch) {
-        const val = Number(bMatch[1]);
-        if (Number.isFinite(val) && val > 0) return Math.min(Math.max(val, 0.5), 24.0);
-    }
-
-    const breadthEl = getBreadthInputEl();
-    if (breadthEl && breadthEl.value !== '') {
-        const domVal = Number(breadthEl.value);
-        if (Number.isFinite(domVal) && domVal > 0) return Math.min(Math.max(domVal, 0.5), 24.0);
-    }
-
-    return currentB;
-}
-
 function normalizeAlgebraicBody(rawExpr, allowConstantPlane = false) {
     let cleaned = String(rawExpr || '')
         .trim()
         .replace(/[\u2212\u2013\u2014]/g, '-')
-        .replace(/(?:,\s*|\s+|\b)B\s*=\s*\d+(?:\.\d+)?/g, '')
-        .replace(/\bbase(?:\s*length)?\s*(?:=|:|is)?\s*\d+(?:\.\d+)?/gi, '')
-        .replace(/=\s*-?\d+(?:\.\d+)?\s*$/, '')
-        .replace(/^(z|y|f\(x\))\s*=\s*/i, '')
+        .replace(/^(?:y|f\(x\))\s*=\s*(.+?)\s*=\s*[+-]?\d+(?:\.\d+)?\s*$/i, '$1')
+        .replace(/^(z|x|y|f\(x\))\s*=\s*/i, '')
         .trim();
 
     if (!cleaned) return null;
@@ -410,7 +420,6 @@ function normalizeAlgebraicBody(rawExpr, allowConstantPlane = false) {
         .replace(/\^/g, '**')
         .replace(/(\d)[eE]([+-]?\d+)/g, '$1*10**$2')
         .replace(/X/g, 'x')
-        .replace(/\ba\b/g, '2')
         .replace(/(\d)\s*([a-zA-Z(])/g, '$1*$2')
         .replace(/\)\s*([a-zA-Z0-9(])/g, ')*$1')
         .replace(/\bx\s*\(/g, 'x*(');
@@ -442,24 +451,34 @@ function prepareMathExpression(expr) {
     return normalizeAlgebraicBody(expr, false);
 }
 
-function prepareWallExpression(expr, fallbackZ) {
+function prepareWallExpression(expr, fallbackCoord) {
     const raw = String(expr || '').trim();
-    const isExplicitZPlane = /^z\s*=\s*[+-]?\d+(?:\.\d+)?\s*$/i.test(raw);
-    const jsExpr = normalizeAlgebraicBody(expr, isExplicitZPlane);
+    const isExplicitPlane = /^(z|x)\s*=\s*[+-]?\d+(?:\.\d+)?\s*$/i.test(raw);
+    const jsExpr = normalizeAlgebraicBody(expr, isExplicitPlane);
     if (!jsExpr) return null;
 
-    if (isExplicitZPlane && !/\bx\b/i.test(jsExpr)) {
+    if (isExplicitPlane && !/\bx\b/i.test(jsExpr)) {
         try {
             const val = Number(new Function(`return (${jsExpr});`)());
             if (Number.isFinite(val)) {
-                return { mode: 'plane', zValue: val, jsExpr: null };
+                return { mode: 'plane', coordValue: val, zValue: val, jsExpr: null };
             }
         } catch {
             return null;
         }
     }
 
-    return { mode: 'profile', zValue: fallbackZ, jsExpr };
+    return { mode: 'profile', coordValue: fallbackCoord, zValue: fallbackCoord, jsExpr };
+}
+
+function safeEvalY(fn, xVal) {
+    try {
+        const val = Number(fn(xVal));
+        if (!Number.isFinite(val)) return 0;
+        return Math.sign(val) * Math.min(Math.abs(val), 1000);
+    } catch {
+        return 0;
+    }
 }
 
 function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
@@ -530,16 +549,14 @@ function createProceduralTexture(type, repeatX = 0.35, repeatY = 0.35) {
         for (let s = 0; s < 1400; s++) {
             const cx = Math.random() * canvas.width;
             const cy = Math.random() * canvas.height;
-            const rx = 1.8 + Math.random() * 4.2;
-            const ry = 1.4 + Math.random() * 3.4;
-            const angle = Math.random() * Math.PI;
+            const r = 1.5 + Math.random() * 3.5;
             ctx.fillStyle = stoneColors[s % stoneColors.length];
             ctx.beginPath();
-            ctx.ellipse(cx, cy, rx, ry, angle, 0, Math.PI * 2);
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
             ctx.fill();
         }
     } else if (matType === 'brushed') {
-        ctx.fillStyle = '#e5e7eb';
+        ctx.fillStyle = '#d4d8df';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         for (let y = 0; y < canvas.height; y += 2) {
@@ -659,13 +676,13 @@ function createCurtainGlassMaps(isFront, repeatX = 1.6, repeatY = 1.2) {
     ctx.restore();
 
     ctx.fillStyle = 'rgba(255, 248, 231, 0.18)';
+    actx.fillStyle = 'rgb(150, 150, 150)';
     const streaks = [
         [38, 120, 74, 4], [148, 134, 86, 4], [260, 148, 68, 4],
         [62, 176, 92, 4], [182, 192, 64, 4], [295, 206, 78, 4]
     ];
     for (const [sx, sy, sw, sh] of streaks) {
         ctx.fillRect(sx, sy, sw, sh);
-        actx.fillStyle = 'rgb(150, 150, 150)';
         actx.fillRect(sx, sy, sw, sh);
     }
 
@@ -752,16 +769,16 @@ function createCurtainGlassMaps(isFront, repeatX = 1.6, repeatY = 1.2) {
     return { map, alphaMap };
 }
 
-function createWallMaterial(wallMaterialType, isFront) {
+function createWallMaterial(wallMaterialType, isPrimary) {
     const type = normalizeWallMaterial(wallMaterialType);
 
     if (type === 'normal-glass') {
         return new THREE.MeshPhysicalMaterial({
-            color: isFront ? 0x9be7ff : 0x7dd3fc,
+            color: isPrimary ? 0x9be7ff : 0x7dd3fc,
             roughness: 0.08,
             metalness: 0.05,
             transparent: true,
-            opacity: isFront ? 0.42 : 0.34,
+            opacity: isPrimary ? 0.42 : 0.34,
             reflectivity: 0.9,
             clearcoat: 0.6,
             clearcoatRoughness: 0.1,
@@ -771,11 +788,11 @@ function createWallMaterial(wallMaterialType, isFront) {
     }
 
     if (type === 'glass') {
-        const { map, alphaMap } = createCurtainGlassMaps(isFront, 1.6, 1.2);
+        const { map, alphaMap } = createCurtainGlassMaps(isPrimary, 1.6, 1.2);
         return new THREE.MeshPhysicalMaterial({
             map,
             alphaMap,
-            color: isFront ? 0xffffff : 0xe2e8f0,
+            color: isPrimary ? 0xffffff : 0xe2e8f0,
             roughness: 0.14,
             metalness: 0.25,
             transparent: true,
@@ -792,70 +809,59 @@ function createWallMaterial(wallMaterialType, isFront) {
     const params = getBaseMaterialParams(type);
     return new THREE.MeshStandardMaterial({
         map: texture,
-        color: isFront ? params.color : 0xe6e2da,
+        color: isPrimary ? params.color : 0xe6e2da,
         roughness: params.roughness,
         metalness: params.metalness,
         side: THREE.DoubleSide
     });
 }
 
-function sampleEquationPoints(fn, segments = 120, baseLength = currentBaseLength) {
+function sampleEquationPoints(fn, segments = 320, baseLength = currentBaseLength) {
     const points = [];
-    const spanX = Math.max(0.5, Number(baseLength) || 5);
+    const spanX = Math.max(0.5, Math.abs(Number(baseLength)) || 5);
+    const halfSpanX = spanX / 2;
     for (let i = 0; i <= segments; i++) {
         const t = i / segments;
-        const xMath = t * spanX;
-        let rawY = 0;
-        try {
-            const val = Number(fn(xMath));
-            if (Number.isFinite(val)) {
-                rawY = Math.sign(val) * Math.min(Math.abs(val), 1000);
-            }
-        } catch {
-            rawY = 0;
-        }
+        const xMath = -halfSpanX + t * spanX;
+        const rawY = safeEvalY(fn, xMath);
         points.push({ t, xMath, yRaw: rawY });
     }
     return points;
 }
 
 function buildSculptedBaseGeometry(fn, breadthB = currentB) {
-    const baseLength = Math.max(0.5, Number(currentBaseLength) || 5);
-    const rawPoints = sampleEquationPoints(fn, 200, baseLength);
+    const signedLength = Number(currentBaseLength);
+    const baseLength = Math.max(0.5, Math.abs(Number.isFinite(signedLength) && signedLength !== 0 ? signedLength : 5));
+    const rawPoints = sampleEquationPoints(fn, 320, baseLength);
 
     const spanLength = Math.min(Math.max(baseLength * 1.2, 2.0), 24.0);
-    const depthWidth = Math.min(Math.max(Number(breadthB) || 4.5, 0.5), 24.0);
+    const signedBreadth = Number(breadthB);
+    const depthWidth = Math.min(Math.max(Math.abs(Number.isFinite(signedBreadth) && signedBreadth !== 0 ? signedBreadth : 4.5), 0.5), 24.0);
     const halfSpan = spanLength / 2;
 
     const minRawY = rawPoints.length ? Math.min(...rawPoints.map(p => p.yRaw)) : 0;
-    const lift = minRawY < 0 ? -minRawY : 0;
+    const lift = -minRawY;
 
-    const shiftedVals = rawPoints.map(p => p.yRaw + lift);
+    const shiftedVals = rawPoints.map(p => Math.max(0, p.yRaw + lift));
     const maxShifted = shiftedVals.length ? Math.max(...shiftedVals, 1e-6) : 1e-6;
-    const scaleY = maxShifted > 60 ? (4.8 / maxShifted) : 0.08;
+    const autoScaleY = maxShifted > 60 ? (4.8 / maxShifted) : 0.08;
+    const scaleY = currentHeightScaleOverride !== null ? currentHeightScaleOverride : autoScaleY;
 
     const evalTopY = (x3D) => {
         const clampedT = Math.min(1, Math.max(0, (x3D + halfSpan) / spanLength));
-        const xMath = clampedT * baseLength;
-        let rawY = 0;
-        try {
-            const val = Number(fn(xMath));
-            if (Number.isFinite(val)) {
-                rawY = Math.sign(val) * Math.min(Math.abs(val), 1000);
-            }
-        } catch {
-            rawY = 0;
-        }
-        return Math.max(0.05, (rawY + lift) * scaleY);
+        const xMath = -baseLength / 2 + clampedT * baseLength;
+        const rawY = safeEvalY(fn, xMath);
+        return Math.max(0.02, Math.max(0, rawY + lift) * scaleY);
     };
 
     const profileShape = new THREE.Shape();
     profileShape.moveTo(-halfSpan, 0);
 
-    let maxTopY = 0.05;
+    let maxTopY = 0.02;
     for (let i = 0; i < rawPoints.length; i++) {
         const x3D = -halfSpan + rawPoints[i].t * spanLength;
-        const y3D = Math.max(0.05, (rawPoints[i].yRaw + lift) * scaleY);
+        const shiftedY = Math.max(0, rawPoints[i].yRaw + lift);
+        const y3D = Math.max(0.02, shiftedY * scaleY);
         if (y3D > maxTopY) maxTopY = y3D;
         profileShape.lineTo(x3D, y3D);
     }
@@ -877,7 +883,8 @@ function buildSculptedBaseGeometry(fn, breadthB = currentB) {
     const geo = new THREE.ExtrudeGeometry(profileShape, {
         depth: depthWidth,
         bevelEnabled: false,
-        steps: 1
+        steps: 1,
+        curveSegments: 32
     });
 
     geo.translate(0, 0, -depthWidth / 2);
@@ -893,22 +900,31 @@ function disposePlaceholderCube() {
     cubeMaterial.dispose();
 }
 
+function disposeWallMesh(mesh) {
+    if (!mesh) return;
+    scene.remove(mesh);
+    mesh.geometry?.dispose();
+    mesh.material?.map?.dispose();
+    mesh.material?.alphaMap?.dispose();
+    mesh.material?.dispose();
+}
+
 function clearSingleWall(which) {
     if (which === 'front' && frontWallMesh) {
-        scene.remove(frontWallMesh);
-        frontWallMesh.geometry.dispose();
-        frontWallMesh.material.map?.dispose();
-        frontWallMesh.material.alphaMap?.dispose();
-        frontWallMesh.material.dispose();
+        disposeWallMesh(frontWallMesh);
         frontWallMesh = null;
     }
     if (which === 'back' && backWallMesh) {
-        scene.remove(backWallMesh);
-        backWallMesh.geometry.dispose();
-        backWallMesh.material.map?.dispose();
-        backWallMesh.material.alphaMap?.dispose();
-        backWallMesh.material.dispose();
+        disposeWallMesh(backWallMesh);
         backWallMesh = null;
+    }
+    if (which === 'left' && leftWallMesh) {
+        disposeWallMesh(leftWallMesh);
+        leftWallMesh = null;
+    }
+    if (which === 'right' && rightWallMesh) {
+        disposeWallMesh(rightWallMesh);
+        rightWallMesh = null;
     }
 }
 
@@ -919,32 +935,27 @@ function buildWallMesh(parsed, defaultZ, wallMaterialType, isFront) {
     const halfDepth = Math.max(0.25, depthWidth / 2);
 
     if (parsed.mode === 'plane') {
-        const clampedZ = Math.min(halfDepth, Math.max(-halfDepth, parsed.zValue));
-        const wallHeight = Math.max(0.15, maxHeight);
+        const clampedZ = Math.min(halfDepth, Math.max(-halfDepth, parsed.coordValue ?? parsed.zValue));
+        const wallHeight = Math.max(0.15, maxHeight * currentWallHeightFactor);
         const geo = new THREE.BoxGeometry(spanLength, wallHeight, thickness);
         geo.translate(0, wallHeight / 2, clampedZ);
-        return new THREE.Mesh(geo, wallMat);
+        const mesh = new THREE.Mesh(geo, wallMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        return mesh;
     }
 
     const fn = new Function('x', `return (${parsed.jsExpr});`);
     const shape = new THREE.Shape();
     shape.moveTo(-halfSpan, 0);
 
-    const steps = 120;
+    const steps = 200;
     for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const x3D = -halfSpan + t * spanLength;
-        const xMath = t * baseLength;
-        let yVal = 0.05;
-        try {
-            const evaluated = Number(fn(xMath));
-            if (Number.isFinite(evaluated)) {
-                const clampedRaw = Math.sign(evaluated) * Math.min(Math.abs(evaluated), 1000);
-                yVal = Math.max(0.05, (clampedRaw + lift) * scaleY);
-            }
-        } catch {
-            yVal = 0.05;
-        }
+        const xMath = -baseLength / 2 + t * baseLength;
+        const evaluated = safeEvalY(fn, xMath);
+        const yVal = Math.max(0.02, Math.max(0, evaluated + lift) * scaleY * currentWallHeightFactor);
         shape.lineTo(x3D, yVal);
     }
 
@@ -954,18 +965,74 @@ function buildWallMesh(parsed, defaultZ, wallMaterialType, isFront) {
     const geo = new THREE.ExtrudeGeometry(shape, {
         depth: thickness,
         bevelEnabled: false,
-        steps: 1
+        steps: 1,
+        curveSegments: 24
     });
     const wallZ = isFront ? (halfDepth - thickness / 2) : (-halfDepth + thickness / 2);
     geo.translate(0, 0, wallZ);
     geo.computeVertexNormals();
-    return new THREE.Mesh(geo, wallMat);
+    const mesh = new THREE.Mesh(geo, wallMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
 }
 
-function refreshAttachedWalls() {
+function buildSideWallMesh(parsed, defaultX, wallMaterialType, isLeft) {
+    const { depthWidth, halfSpan, maxHeight, lift, scaleY, baseLength } = activeBaseMetrics;
+    const wallMat = createWallMaterial(wallMaterialType, isLeft);
+    const thickness = WALL_GLASS_TYPES.has(normalizeWallMaterial(wallMaterialType)) ? 0.06 : 0.14;
+    const halfDepth = Math.max(0.25, depthWidth / 2);
+
+    if (parsed.mode === 'plane') {
+        const clampedX = Math.min(halfSpan, Math.max(-halfSpan, parsed.coordValue ?? parsed.zValue));
+        const wallHeight = Math.max(0.15, maxHeight * currentWallHeightFactor);
+        const geo = new THREE.BoxGeometry(thickness, wallHeight, depthWidth);
+        geo.translate(clampedX, wallHeight / 2, 0);
+        const mesh = new THREE.Mesh(geo, wallMat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        return mesh;
+    }
+
+    const fn = new Function('x', `return (${parsed.jsExpr});`);
+    const shape = new THREE.Shape();
+    shape.moveTo(-halfDepth, 0);
+
+    const steps = 200;
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const z3D = -halfDepth + t * depthWidth;
+        const xMath = -baseLength / 2 + t * baseLength;
+        const evaluated = safeEvalY(fn, xMath);
+        const yVal = Math.max(0.02, Math.max(0, evaluated + lift) * scaleY * currentWallHeightFactor);
+        shape.lineTo(z3D, yVal);
+    }
+
+    shape.lineTo(halfDepth, 0);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: thickness,
+        bevelEnabled: false,
+        steps: 1,
+        curveSegments: 24
+    });
+    geo.rotateY(Math.PI / 2);
+    const wallX = isLeft ? (-halfSpan + thickness / 2) : (halfSpan - thickness / 2);
+    geo.translate(wallX, 0, 0);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, wallMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+}
+
+function refreshAttachedWalls(refreshRoofToo = false) {
     if (!baseMesh) return;
     const defaultFrontZ = activeBaseMetrics.depthWidth / 2;
     const defaultBackZ = -activeBaseMetrics.depthWidth / 2;
+    const defaultLeftX = -activeBaseMetrics.halfSpan;
+    const defaultRightX = activeBaseMetrics.halfSpan;
 
     if (lastFrontWallExpr) {
         const parsedFront = prepareWallExpression(lastFrontWallExpr, defaultFrontZ);
@@ -984,7 +1051,81 @@ function refreshAttachedWalls() {
             scene.add(backWallMesh);
         }
     }
+
+    if (lastLeftWallExpr) {
+        const parsedLeft = prepareWallExpression(lastLeftWallExpr, defaultLeftX);
+        if (parsedLeft) {
+            clearSingleWall('left');
+            leftWallMesh = buildSideWallMesh(parsedLeft, defaultLeftX, currentLeftWallMaterial, true);
+            scene.add(leftWallMesh);
+        }
+    }
+
+    if (lastRightWallExpr) {
+        const parsedRight = prepareWallExpression(lastRightWallExpr, defaultRightX);
+        if (parsedRight) {
+            clearSingleWall('right');
+            rightWallMesh = buildSideWallMesh(parsedRight, defaultRightX, currentRightWallMaterial, false);
+            scene.add(rightWallMesh);
+        }
+    }
+
+    if (refreshRoofToo && typeof window.refreshAttachedRoof === 'function') {
+        window.refreshAttachedRoof();
+    }
 }
+
+window.archEngine = {
+    scene,
+    getMetrics: () => activeBaseMetrics,
+    getRoofMetrics: getEffectiveRoofMetrics,
+    getWallHeightFactor: () => (roofWallHeightFactor !== null ? roofWallHeightFactor : currentWallHeightFactor),
+    getBaseWallHeightFactor: () => currentWallHeightFactor,
+    prepareMathExpression,
+    safeEvalY,
+    createProceduralTexture,
+    getBaseMaterialParams,
+    normalizeBaseMaterial
+};
+
+window.setRoofIndependentSliders = function ({ length, breadth, heightScale, wallFactor } = {}) {
+    detachRoofFromBase();
+
+    if (length !== undefined) {
+        const v = Number(length);
+        roofLengthOverride = Number.isFinite(v) ? Math.min(Math.max(v, -25.0), 25.0) : null;
+    }
+    if (breadth !== undefined) {
+        const v = Number(breadth);
+        roofBreadthOverride = Number.isFinite(v) ? Math.min(Math.max(v, -24.0), 24.0) : null;
+    }
+    if (heightScale !== undefined) {
+        if (heightScale === null || heightScale === 'auto' || heightScale === '') {
+            roofHeightScaleOverride = null;
+        } else {
+            const v = Number(heightScale);
+            if (Number.isFinite(v) && v > 0) {
+                roofHeightScaleOverride = Math.min(Math.max(v, 0.01), 1.0);
+            }
+        }
+    }
+    if (wallFactor !== undefined) {
+        if (wallFactor === null || wallFactor === 'auto' || wallFactor === '') {
+            roofWallHeightFactor = null;
+        } else {
+            const v = Number(wallFactor);
+            if (Number.isFinite(v) && v > 0) {
+                roofWallHeightFactor = Math.min(Math.max(v, 0.2), 2.5);
+            }
+        }
+    }
+
+    if (typeof window.refreshAttachedRoof === 'function') {
+        window.refreshAttachedRoof();
+    }
+    syncSliderReadouts();
+    return true;
+};
 
 function renderEquationBase(fn, materialType, breadthB = currentB) {
     if (baseMesh) {
@@ -1009,24 +1150,98 @@ function renderEquationBase(fn, materialType, breadthB = currentB) {
     });
 
     baseMesh = new THREE.Mesh(sculptedGeometry, baseMaterial);
+    baseMesh.castShadow = true;
+    baseMesh.receiveShadow = true;
     scene.add(baseMesh);
 
-    refreshAttachedWalls();
+    refreshAttachedWalls(false);
+    syncSliderReadouts();
 }
 
 window.setBreadthB = function (bValue) {
     const parsed = Number(bValue);
+    if (!Number.isFinite(parsed)) return false;
+
+    if (activeSliderTarget === 'roof') {
+        detachRoofFromBase();
+        roofBreadthOverride = Math.min(Math.max(parsed, -24.0), 24.0);
+        if (typeof window.refreshAttachedRoof === 'function') {
+            window.refreshAttachedRoof();
+        }
+    } else {
+        currentB = Math.min(Math.max(parsed, -24.0), 24.0);
+        if (lastCompiledFn) {
+            renderEquationBase(lastCompiledFn, currentMaterialType, currentB);
+        }
+    }
+    syncSliderReadouts();
+    return true;
+};
+
+window.setBaseLength = function (lengthVal) {
+    const parsed = Number(lengthVal);
+    if (!Number.isFinite(parsed)) return false;
+
+    if (activeSliderTarget === 'roof') {
+        detachRoofFromBase();
+        roofLengthOverride = Math.min(Math.max(parsed, -25.0), 25.0);
+        if (typeof window.refreshAttachedRoof === 'function') {
+            window.refreshAttachedRoof();
+        }
+    } else {
+        currentBaseLength = Math.min(Math.max(parsed, -25.0), 25.0);
+        if (lastCompiledFn) {
+            renderEquationBase(lastCompiledFn, currentMaterialType, currentB);
+        }
+    }
+    syncSliderReadouts();
+    return true;
+};
+
+window.setHeightScale = function (scaleVal) {
+    if (activeSliderTarget === 'roof') {
+        detachRoofFromBase();
+        if (scaleVal === null || scaleVal === 'auto' || scaleVal === '') {
+            roofHeightScaleOverride = null;
+        } else {
+            const parsed = Number(scaleVal);
+            if (!Number.isFinite(parsed) || parsed <= 0) return false;
+            roofHeightScaleOverride = Math.min(Math.max(parsed, 0.01), 1.0);
+        }
+        if (typeof window.refreshAttachedRoof === 'function') {
+            window.refreshAttachedRoof();
+        }
+    } else {
+        if (scaleVal === null || scaleVal === 'auto' || scaleVal === '') {
+            currentHeightScaleOverride = null;
+        } else {
+            const parsed = Number(scaleVal);
+            if (!Number.isFinite(parsed) || parsed <= 0) return false;
+            currentHeightScaleOverride = Math.min(Math.max(parsed, 0.01), 1.0);
+        }
+        if (lastCompiledFn) {
+            renderEquationBase(lastCompiledFn, currentMaterialType, currentB);
+        }
+    }
+    syncSliderReadouts();
+    return true;
+};
+
+window.setWallHeightFactor = function (factorVal) {
+    const parsed = Number(factorVal);
     if (!Number.isFinite(parsed) || parsed <= 0) return false;
-    currentB = Math.min(Math.max(parsed, 0.5), 24.0);
 
-    const breadthEl = getBreadthInputEl();
-    if (breadthEl && document.activeElement !== breadthEl) {
-        breadthEl.value = String(currentB);
+    if (activeSliderTarget === 'roof') {
+        detachRoofFromBase();
+        roofWallHeightFactor = Math.min(Math.max(parsed, 0.2), 2.5);
+        if (typeof window.refreshAttachedRoof === 'function') {
+            window.refreshAttachedRoof();
+        }
+    } else {
+        currentWallHeightFactor = Math.min(Math.max(parsed, 0.2), 2.5);
+        refreshAttachedWalls(false);
     }
-
-    if (lastCompiledFn) {
-        renderEquationBase(lastCompiledFn, currentMaterialType, currentB);
-    }
+    syncSliderReadouts();
     return true;
 };
 
@@ -1055,49 +1270,107 @@ window.setBackWallMaterial = function (materialType) {
     return true;
 };
 
-window.updateFrontWall = function (expr, materialType) {
-    const { inputEl } = getWallControls('front');
-    const parsed = prepareWallExpression(expr, activeBaseMetrics.depthWidth / 2);
-    if (!parsed) {
-        showEquationError('Enter a valid front wall equation (e.g. y = 2(15) + 5 or y = 4x + 5).', inputEl);
-        return false;
-    }
-
-    if (materialType) {
-        currentFrontWallMaterial = normalizeWallMaterial(materialType, currentFrontWallMaterial);
-    }
-
-    lastFrontWallExpr = expr;
-    clearSingleWall('front');
-    if (baseMesh) {
-        frontWallMesh = buildWallMesh(parsed, activeBaseMetrics.depthWidth / 2, currentFrontWallMaterial, true);
-        scene.add(frontWallMesh);
+window.setLeftWallMaterial = function (materialType) {
+    currentLeftWallMaterial = normalizeWallMaterial(materialType, currentLeftWallMaterial);
+    if (lastLeftWallExpr) {
+        return window.updateLeftWall(lastLeftWallExpr, currentLeftWallMaterial);
     }
     return true;
 };
 
-window.updateBackWall = function (expr, materialType) {
-    const { inputEl } = getWallControls('back');
-    const parsed = prepareWallExpression(expr, -activeBaseMetrics.depthWidth / 2);
-    if (!parsed) {
-        showEquationError('Enter a valid back wall equation (e.g. y = 2(15) + 5 or y = 4x + 5).', inputEl);
-        return false;
-    }
-
-    if (materialType) {
-        currentBackWallMaterial = normalizeWallMaterial(materialType, currentBackWallMaterial);
-    }
-
-    lastBackWallExpr = expr;
-    clearSingleWall('back');
-    if (baseMesh) {
-        backWallMesh = buildWallMesh(parsed, -activeBaseMetrics.depthWidth / 2, currentBackWallMaterial, false);
-        scene.add(backWallMesh);
+window.setRightWallMaterial = function (materialType) {
+    currentRightWallMaterial = normalizeWallMaterial(materialType, currentRightWallMaterial);
+    if (lastRightWallExpr) {
+        return window.updateRightWall(lastRightWallExpr, currentRightWallMaterial);
     }
     return true;
 };
 
-window.updateArchitectureBase = function (expr, materialType) {
+function applyWallInternal(which, expr, materialType, showErrors = true) {
+    const map = {
+        front: {
+            isFront: true,
+            getDefault: () => activeBaseMetrics.depthWidth / 2,
+            build: (parsed, coord, mat) => buildWallMesh(parsed, coord, mat, true),
+            setExpr: (v) => { lastFrontWallExpr = v; },
+            getExpr: () => lastFrontWallExpr,
+            setMat: (m) => { currentFrontWallMaterial = m; },
+            getMat: () => currentFrontWallMaterial,
+            setMesh: (m) => { frontWallMesh = m; },
+            msg: 'Enter a valid equation in x (e.g. y = 4x + 5) or plane (e.g. z = 2).'
+        },
+        back: {
+            isFront: false,
+            getDefault: () => -activeBaseMetrics.depthWidth / 2,
+            build: (parsed, coord, mat) => buildWallMesh(parsed, coord, mat, false),
+            setExpr: (v) => { lastBackWallExpr = v; },
+            getExpr: () => lastBackWallExpr,
+            setMat: (m) => { currentBackWallMaterial = m; },
+            getMat: () => currentBackWallMaterial,
+            setMesh: (m) => { backWallMesh = m; },
+            msg: 'Enter a valid equation in x (e.g. y = 4x + 5) or plane (e.g. z = -2).'
+        },
+        left: {
+            isFront: true,
+            getDefault: () => -activeBaseMetrics.halfSpan,
+            build: (parsed, coord, mat) => buildSideWallMesh(parsed, coord, mat, true),
+            setExpr: (v) => { lastLeftWallExpr = v; },
+            getExpr: () => lastLeftWallExpr,
+            setMat: (m) => { currentLeftWallMaterial = m; },
+            getMat: () => currentLeftWallMaterial,
+            setMesh: (m) => { leftWallMesh = m; },
+            msg: 'Enter a valid equation in x (e.g. y = 4x + 5) or plane (e.g. x = -3).'
+        },
+        right: {
+            isFront: false,
+            getDefault: () => activeBaseMetrics.halfSpan,
+            build: (parsed, coord, mat) => buildSideWallMesh(parsed, coord, mat, false),
+            setExpr: (v) => { lastRightWallExpr = v; },
+            getExpr: () => lastRightWallExpr,
+            setMat: (m) => { currentRightWallMaterial = m; },
+            getMat: () => currentRightWallMaterial,
+            setMesh: (m) => { rightWallMesh = m; },
+            msg: 'Enter a valid equation in x (e.g. y = 4x + 5) or plane (e.g. x = 3).'
+        }
+    }[which];
+
+    if (!map) return false;
+    const { inputEl } = getWallControls(which);
+    const trimmed = String(expr || '').trim();
+
+    if (!trimmed) {
+        map.setExpr(null);
+        clearSingleWall(which);
+        return true;
+    }
+
+    const parsed = prepareWallExpression(trimmed, map.getDefault());
+    if (!parsed) {
+        if (showErrors) showEquationError(map.msg, inputEl);
+        return false;
+    }
+
+    if (materialType) {
+        map.setMat(normalizeWallMaterial(materialType, map.getMat()));
+    }
+
+    map.setExpr(trimmed);
+    clearSingleWall(which);
+    if (baseMesh) {
+        const mesh = map.build(parsed, map.getDefault(), map.getMat());
+        map.setMesh(mesh);
+        scene.add(mesh);
+    }
+    return true;
+}
+
+window.updateFrontWall = (expr, materialType) => applyWallInternal('front', expr, materialType, true);
+window.updateBackWall = (expr, materialType) => applyWallInternal('back', expr, materialType, true);
+window.updateLeftWall = (expr, materialType) => applyWallInternal('left', expr, materialType, true);
+window.updateRightWall = (expr, materialType) => applyWallInternal('right', expr, materialType, true);
+
+window.updateArchitectureBase = function (expr, materialType, options = {}) {
+    const { showErrors = true, advanceStep = false } = options;
     const matSelect = getBaseMaterialSelectEl();
     const selectedMatFromUi = matSelect && matSelect.value ? matSelect.value : null;
     const nextMaterial = materialType
@@ -1106,7 +1379,9 @@ window.updateArchitectureBase = function (expr, materialType) {
 
     const jsExpr = prepareMathExpression(expr);
     if (!jsExpr) {
-        showEquationError('Enter a valid math equation in terms of x (e.g. y = 4(5) + 10 = 30, y = 4(10) + 10 = 50).');
+        if (showErrors) {
+            showEquationError('Type an equation in x (e.g. y = 2x + 1, y = x^2 - 2x - 3, or y = x^2).');
+        }
         return false;
     }
 
@@ -1114,23 +1389,15 @@ window.updateArchitectureBase = function (expr, materialType) {
     try {
         fn = new Function('x', `return (${jsExpr});`);
     } catch (err) {
-        showEquationError(`Invalid math syntax (${err.message}).`);
+        if (showErrors) showEquationError(`Invalid equation syntax (${err.message}).`);
         return false;
     }
 
-    currentBaseLength = extractBaseLength(expr);
-    currentB = extractBreadthB(expr);
-
-    const breadthEl = getBreadthInputEl();
-    if (breadthEl && document.activeElement !== breadthEl) {
-        breadthEl.value = String(currentB);
-    }
-
-    const testPoints = sampleEquationPoints(fn, 20, currentBaseLength);
+    const testPoints = sampleEquationPoints(fn, 24, currentBaseLength);
     const hasFinite = testPoints.some(p => Number.isFinite(p.yRaw));
 
     if (!hasFinite) {
-        showEquationError('Equation did not produce valid numeric values.');
+        if (showErrors) showEquationError('Equation did not produce valid numeric values.');
         return false;
     }
 
@@ -1145,9 +1412,11 @@ window.updateArchitectureBase = function (expr, materialType) {
     lastCompiledFn = fn;
     renderEquationBase(fn, nextMaterial, currentB);
     lastEquation = expr;
-    highestUnlockedStep = Math.max(highestUnlockedStep, 2);
-    goToBuildStep(2);
-    console.log('Plotted:', expr, '-> base:', currentBaseLength, '-> B:', currentB, '-> mat:', currentMaterialType, '->', jsExpr);
+
+    if (advanceStep) {
+        highestUnlockedStep = Math.max(highestUnlockedStep, 2);
+        goToBuildStep(2);
+    }
     return true;
 };
 
@@ -1162,11 +1431,237 @@ window.applyBasePreset = function (presetKey, materialType) {
     const inputEl = document.getElementById('equation-input');
     if (inputEl) {
         inputEl.value = expr;
-        inputEl.setCustomValidity('');
+        if (typeof inputEl.setCustomValidity === 'function') {
+            inputEl.setCustomValidity('');
+        }
     }
 
-    return window.updateArchitectureBase(expr, materialType);
+    return window.updateArchitectureBase(expr, materialType, { showErrors: true, advanceStep: false });
 };
+
+let sliderRefs = null;
+
+function syncSliderReadouts() {
+    if (!sliderRefs) return;
+
+    const isRoof = activeSliderTarget === 'roof';
+    const roofMetrics = getEffectiveRoofMetrics();
+
+    if (sliderRefs.targetBaseBtn && sliderRefs.targetRoofBtn) {
+        sliderRefs.targetBaseBtn.style.background = !isRoof ? 'rgba(14, 165, 233, 0.28)' : 'rgba(30, 41, 59, 0.75)';
+        sliderRefs.targetBaseBtn.style.borderColor = !isRoof ? '#38bdf8' : 'rgba(148, 163, 184, 0.25)';
+        sliderRefs.targetBaseBtn.style.color = !isRoof ? '#f8fafc' : '#94a3b8';
+
+        sliderRefs.targetRoofBtn.style.background = isRoof ? 'rgba(14, 165, 233, 0.28)' : 'rgba(30, 41, 59, 0.75)';
+        sliderRefs.targetRoofBtn.style.borderColor = isRoof ? '#38bdf8' : 'rgba(148, 163, 184, 0.25)';
+        sliderRefs.targetRoofBtn.style.color = isRoof ? '#f8fafc' : '#94a3b8';
+    }
+
+    const breadthVal = isRoof
+        ? (roofBreadthOverride !== null ? roofBreadthOverride : currentB)
+        : currentB;
+    sliderRefs.breadthSlider.value = String(breadthVal);
+    sliderRefs.breadthVal.textContent = isRoof
+        ? `${breadthVal.toFixed(1)}${roofBreadthOverride === null ? ' (sync)' : ''}`
+        : breadthVal.toFixed(1);
+
+    const lengthVal = isRoof
+        ? (roofLengthOverride !== null ? roofLengthOverride : currentBaseLength)
+        : currentBaseLength;
+    sliderRefs.lengthSlider.value = String(lengthVal);
+    sliderRefs.lengthVal.textContent = isRoof
+        ? `${lengthVal.toFixed(1)}${roofLengthOverride === null ? ' (sync)' : ''}`
+        : lengthVal.toFixed(1);
+
+    const effectiveScale = isRoof
+        ? roofMetrics.scaleY
+        : (currentHeightScaleOverride !== null ? currentHeightScaleOverride : activeBaseMetrics.scaleY);
+    const isManualScale = isRoof
+        ? roofHeightScaleOverride !== null
+        : currentHeightScaleOverride !== null;
+    sliderRefs.heightScaleSlider.value = String(effectiveScale.toFixed(3));
+    sliderRefs.heightScaleVal.textContent = isManualScale
+        ? `${effectiveScale.toFixed(3)} (roof/manual)`
+        : `${effectiveScale.toFixed(3)} (auto)`;
+
+    const wallVal = isRoof ? roofMetrics.wallFactor : currentWallHeightFactor;
+    sliderRefs.wallFactorSlider.value = String(wallVal.toFixed(2));
+    sliderRefs.wallFactorVal.textContent = isRoof
+        ? `${wallVal.toFixed(2)}x${roofWallHeightFactor === null ? ' (sync)' : ''}`
+        : `${wallVal.toFixed(2)}x`;
+}
+
+function createSliderRow(labelText, min, max, step, initialVal, onInput) {
+    const row = document.createElement('div');
+    row.style.display = 'flex';
+    row.style.flexDirection = 'column';
+    row.style.gap = '4px';
+
+    const header = document.createElement('div');
+    header.style.display = 'flex';
+    header.style.justifyContent = 'space-between';
+    header.style.fontSize = '11px';
+    header.style.color = '#e2e8f0';
+
+    const lbl = document.createElement('span');
+    lbl.textContent = labelText;
+
+    const valSpan = document.createElement('span');
+    valSpan.style.fontFamily = 'monospace';
+    valSpan.style.color = '#38bdf8';
+    valSpan.textContent = String(initialVal);
+
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = String(min);
+    slider.max = String(max);
+    slider.step = String(step);
+    slider.value = String(initialVal);
+    slider.style.width = '100%';
+    slider.style.accentColor = '#38bdf8';
+    slider.style.cursor = 'pointer';
+
+    slider.addEventListener('input', () => {
+        onInput(Number(slider.value), valSpan);
+    });
+
+    header.appendChild(lbl);
+    header.appendChild(valSpan);
+    row.appendChild(header);
+    row.appendChild(slider);
+
+    return { row, slider, valSpan };
+}
+
+function mountSimultaneousSliders() {
+    if (document.getElementById('arch-live-sliders-panel')) return;
+
+    const panel = document.createElement('div');
+    panel.id = 'arch-live-sliders-panel';
+    panel.style.position = 'absolute';
+    panel.style.top = '14px';
+    panel.style.right = '14px';
+    panel.style.zIndex = '25';
+    panel.style.width = '256px';
+    panel.style.padding = '12px 14px';
+    panel.style.borderRadius = '12px';
+    panel.style.background = 'rgba(15, 23, 42, 0.88)';
+    panel.style.backdropFilter = 'blur(10px)';
+    panel.style.border = '1px solid rgba(148, 163, 184, 0.25)';
+    panel.style.boxShadow = '0 10px 25px rgba(0, 0, 0, 0.28)';
+    panel.style.display = 'flex';
+    panel.style.flexDirection = 'column';
+    panel.style.gap = '9px';
+    panel.style.color = '#f8fafc';
+    panel.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+
+    const titleBar = document.createElement('div');
+    titleBar.style.display = 'flex';
+    titleBar.style.alignItems = 'center';
+    titleBar.style.justifyContent = 'space-between';
+
+    const title = document.createElement('div');
+    title.textContent = 'Numeric Sliders';
+    title.style.fontSize = '12px';
+    title.style.fontWeight = '600';
+    title.style.letterSpacing = '0.02em';
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.textContent = 'Auto Scale';
+    resetBtn.style.fontSize = '10px';
+    resetBtn.style.padding = '2px 7px';
+    resetBtn.style.borderRadius = '6px';
+    resetBtn.style.border = '1px solid rgba(148, 163, 184, 0.35)';
+    resetBtn.style.background = 'rgba(30, 41, 59, 0.9)';
+    resetBtn.style.color = '#cbd5e1';
+    resetBtn.style.cursor = 'pointer';
+    resetBtn.addEventListener('click', () => {
+        if (activeSliderTarget === 'roof') {
+            window.setRoofIndependentSliders({
+                length: null,
+                breadth: null,
+                heightScale: null,
+                wallFactor: null
+            });
+        } else {
+            window.setHeightScale(null);
+        }
+    });
+
+    titleBar.appendChild(title);
+    titleBar.appendChild(resetBtn);
+    panel.appendChild(titleBar);
+
+    const targetRow = document.createElement('div');
+    targetRow.style.display = 'grid';
+    targetRow.style.gridTemplateColumns = '1fr 1fr';
+    targetRow.style.gap = '6px';
+
+    const makeTargetBtn = (label, mode) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.style.fontSize = '11px';
+        btn.style.fontWeight = '600';
+        btn.style.padding = '4px 6px';
+        btn.style.borderRadius = '6px';
+        btn.style.border = '1px solid rgba(148, 163, 184, 0.25)';
+        btn.style.cursor = 'pointer';
+        btn.addEventListener('click', () => {
+            activeSliderTarget = mode;
+            if (mode === 'roof') {
+                detachRoofFromBase();
+            }
+            syncSliderReadouts();
+        });
+        return btn;
+    };
+
+    const targetBaseBtn = makeTargetBtn('Base Only', 'base');
+    const targetRoofBtn = makeTargetBtn('Roof Only', 'roof');
+    targetRow.appendChild(targetBaseBtn);
+    targetRow.appendChild(targetRoofBtn);
+    panel.appendChild(targetRow);
+
+    const breadthCtrl = createSliderRow('Breadth B (z depth)', -24.0, 24.0, 0.5, currentB, (v) => {
+        window.setBreadthB(v);
+    });
+
+    const lengthCtrl = createSliderRow('Base Length (x span)', -25.0, 25.0, 0.5, currentBaseLength, (v) => {
+        window.setBaseLength(v);
+    });
+
+    const heightCtrl = createSliderRow('Height Scale (y)', 0.01, 0.5, 0.005, activeBaseMetrics.scaleY, (v) => {
+        window.setHeightScale(v);
+    });
+
+    const wallCtrl = createSliderRow('Wall Height Factor', 0.2, 2.0, 0.05, currentWallHeightFactor, (v) => {
+        window.setWallHeightFactor(v);
+    });
+
+    panel.appendChild(breadthCtrl.row);
+    panel.appendChild(lengthCtrl.row);
+    panel.appendChild(heightCtrl.row);
+    panel.appendChild(wallCtrl.row);
+
+    container.appendChild(panel);
+
+    sliderRefs = {
+        targetBaseBtn,
+        targetRoofBtn,
+        breadthSlider: breadthCtrl.slider,
+        breadthVal: breadthCtrl.valSpan,
+        lengthSlider: lengthCtrl.slider,
+        lengthVal: lengthCtrl.valSpan,
+        heightScaleSlider: heightCtrl.slider,
+        heightScaleVal: heightCtrl.valSpan,
+        wallFactorSlider: wallCtrl.slider,
+        wallFactorVal: wallCtrl.valSpan
+    };
+
+    syncSliderReadouts();
+}
 
 function preventFormReload(e) {
     const form = e.target?.closest ? e.target.closest('form') : null;
@@ -1180,7 +1675,7 @@ function bindControls() {
     document.addEventListener('submit', preventFormReload, true);
 
     const forms = new Set(document.querySelectorAll('form'));
-    ['equation-input', 'breadth-b-input', 'front-wall-input', 'back-wall-input'].forEach((id) => {
+    ['equation-input', 'front-wall-input', 'back-wall-input', 'left-wall-input', 'right-wall-input'].forEach((id) => {
         const el = document.getElementById(id);
         const parentForm = el?.closest?.('form');
         if (parentForm) forms.add(parentForm);
@@ -1200,23 +1695,45 @@ function bindControls() {
 
     const inputEl = document.getElementById('equation-input');
     const plotBtn =
+        document.getElementById('plot-equation-btn') ||
         document.getElementById('plot-btn') ||
         Array.from(document.querySelectorAll('button')).find((btn) =>
             /plot\s*base/i.test(btn.textContent || '')
         ) ||
         document.querySelector('button:not([data-base-preset]):not([data-base-material]):not([data-front-wall-material]):not([data-back-wall-material])');
 
-    if (plotBtn && inputEl) {
-        plotBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            window.updateArchitectureBase(inputEl.value, getBaseMaterialSelected());
+    let eqDebounce = null;
+    if (inputEl) {
+        inputEl.addEventListener('input', () => {
+            clearTimeout(eqDebounce);
+            eqDebounce = setTimeout(() => {
+                window.updateArchitectureBase(inputEl.value, getBaseMaterialSelected(), {
+                    showErrors: false,
+                    advanceStep: false
+                });
+            }, 140);
         });
 
         inputEl.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                window.updateArchitectureBase(inputEl.value, getBaseMaterialSelected());
+                clearTimeout(eqDebounce);
+                window.updateArchitectureBase(inputEl.value, getBaseMaterialSelected(), {
+                    showErrors: true,
+                    advanceStep: true
+                });
             }
+        });
+    }
+
+    if (plotBtn && inputEl) {
+        plotBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            clearTimeout(eqDebounce);
+            window.updateArchitectureBase(inputEl.value, getBaseMaterialSelected(), {
+                showErrors: true,
+                advanceStep: true
+            });
         });
     }
 
@@ -1241,116 +1758,146 @@ function bindControls() {
         });
     }
 
-    const breadthEl = ensureBreadthInputBeneathEquation();
-    if (breadthEl) {
-        breadthEl.addEventListener('input', (e) => {
-            window.setBreadthB(e.target.value);
-        });
-        breadthEl.addEventListener('change', (e) => {
-            window.setBreadthB(e.target.value);
-        });
-        breadthEl.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                window.setBreadthB(e.target.value);
-            }
+    const leftMatSelect = getWallMaterialSelectEl('left');
+    if (leftMatSelect) {
+        leftMatSelect.addEventListener('change', (e) => {
+            window.setLeftWallMaterial(e.target.value);
         });
     }
 
-    const { inputEl: frontWallInput, btnEl: frontWallBtn } = getWallControls('front');
-    if (frontWallBtn && frontWallInput) {
-        frontWallBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const fSelect = getWallMaterialSelectEl('front');
-            const fMat = fSelect && fSelect.value ? fSelect.value : currentFrontWallMaterial;
-            if (window.updateFrontWall(frontWallInput.value, fMat)) {
-                console.log('Front wall updated:', frontWallInput.value, fMat);
-                highestUnlockedStep = Math.max(highestUnlockedStep, 3);
-                goToBuildStep(3);
-            }
+    const rightMatSelect = getWallMaterialSelectEl('right');
+    if (rightMatSelect) {
+        rightMatSelect.addEventListener('change', (e) => {
+            window.setRightWallMaterial(e.target.value);
         });
-        frontWallInput.addEventListener('keydown', (e) => {
+    }
+
+    const wireSimultaneousWall = (which, nextStep) => {
+        const { inputEl: wallInput, btnEl: wallBtn } = getWallControls(which);
+        if (!wallInput) return;
+
+        let debounceTimer = null;
+        const getMat = () => {
+            const sel = getWallMaterialSelectEl(which);
+            return sel && sel.value ? normalizeWallMaterial(sel.value) : null;
+        };
+
+        wallInput.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                applyWallInternal(which, wallInput.value, getMat(), false);
+            }, 140);
+        });
+
+        wallInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                const fSelect = getWallMaterialSelectEl('front');
-                const fMat = fSelect && fSelect.value ? fSelect.value : currentFrontWallMaterial;
-                if (window.updateFrontWall(frontWallInput.value, fMat)) {
-                    console.log('Front wall updated:', frontWallInput.value, fMat);
-                    highestUnlockedStep = Math.max(highestUnlockedStep, 3);
-                    goToBuildStep(3);
+                clearTimeout(debounceTimer);
+                const ok = applyWallInternal(which, wallInput.value, getMat(), true);
+                if (ok && nextStep) {
+                    highestUnlockedStep = Math.max(highestUnlockedStep, nextStep);
+                    goToBuildStep(nextStep);
                 }
             }
         });
-    }
 
-    const { inputEl: backWallInput, btnEl: backWallBtn } = getWallControls('back');
-    if (backWallBtn && backWallInput) {
-        backWallBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const bSelect = getWallMaterialSelectEl('back');
-            const bMat = bSelect && bSelect.value ? bSelect.value : currentBackWallMaterial;
-            if (window.updateBackWall(backWallInput.value, bMat)) {
-                console.log('Back wall updated:', backWallInput.value, bMat);
-            }
-        });
-        backWallInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
+        if (wallBtn) {
+            wallBtn.addEventListener('click', (e) => {
                 e.preventDefault();
-                const bSelect = getWallMaterialSelectEl('back');
-                const bMat = bSelect && bSelect.value ? bSelect.value : currentBackWallMaterial;
-                if (window.updateBackWall(backWallInput.value, bMat)) {
-                    console.log('Back wall updated:', backWallInput.value, bMat);
+                clearTimeout(debounceTimer);
+                const ok = applyWallInternal(which, wallInput.value, getMat(), true);
+                if (ok && nextStep) {
+                    highestUnlockedStep = Math.max(highestUnlockedStep, nextStep);
+                    goToBuildStep(nextStep);
                 }
-            }
-        });
-    }
+            });
+        }
+    };
 
-    document.querySelectorAll('[data-base-preset]').forEach((el) => {
-        el.addEventListener('click', (e) => {
+    wireSimultaneousWall('front', 3);
+    wireSimultaneousWall('back', 4);
+    wireSimultaneousWall('left', 5);
+    wireSimultaneousWall('right', null);
+
+    document.querySelectorAll('[data-base-preset]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
             e.preventDefault();
-            const presetKey = el.getAttribute('data-base-preset');
-            window.applyBasePreset(presetKey, getBaseMaterialSelected());
+            const preset = btn.getAttribute('data-base-preset');
+            window.applyBasePreset(preset, getBaseMaterialSelected());
         });
     });
 
-    document.querySelectorAll('[data-base-material]').forEach((el) => {
-        el.addEventListener('click', (e) => {
+    document.querySelectorAll('[data-base-material]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
             e.preventDefault();
-            const mat = el.getAttribute('data-base-material');
+            const mat = btn.getAttribute('data-base-material');
             window.setBaseMaterial(mat);
         });
     });
 
-    document.querySelectorAll('[data-front-wall-material]').forEach((el) => {
-        el.addEventListener('click', (e) => {
+    document.querySelectorAll('[data-front-wall-material]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
             e.preventDefault();
-            const mat = el.getAttribute('data-front-wall-material');
-            window.setFrontWallMaterial(mat);
+            window.setFrontWallMaterial(btn.getAttribute('data-front-wall-material'));
         });
     });
 
-    document.querySelectorAll('[data-back-wall-material]').forEach((el) => {
-        el.addEventListener('click', (e) => {
+    document.querySelectorAll('[data-back-wall-material]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
             e.preventDefault();
-            const mat = el.getAttribute('data-back-wall-material');
-            window.setBackWallMaterial(mat);
+            window.setBackWallMaterial(btn.getAttribute('data-back-wall-material'));
         });
     });
 
-    document.querySelectorAll('.step-pill[data-step-target]').forEach((pill) => {
-        pill.addEventListener('click', () => {
-            const step = Number(pill.getAttribute('data-step-target'));
-            goToBuildStep(step);
+    document.querySelectorAll('[data-left-wall-material]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            window.setLeftWallMaterial(btn.getAttribute('data-left-wall-material'));
         });
     });
 
+    document.querySelectorAll('[data-right-wall-material]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            window.setRightWallMaterial(btn.getAttribute('data-right-wall-material'));
+        });
+    });
+
+    document.querySelectorAll('.step-pill').forEach((pill) => {
+        pill.addEventListener('click', (e) => {
+            e.preventDefault();
+            const target = Number(pill.getAttribute('data-step-target'));
+            if (target) goToBuildStep(target);
+        });
+    });
+
+    document.querySelectorAll('.btn-step-back').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const target = Number(btn.getAttribute('data-step-back'));
+            goToBuildStep(target || 1);
+        });
+    });
+}
+
+function initArchitectureBuilder() {
+    bindControls();
+    mountSimultaneousSliders();
     goToBuildStep(1);
+
+    const eqInput = document.getElementById('equation-input');
+    const initialExpr = (eqInput && eqInput.value && eqInput.value.trim()) || BASE_PRESETS.parabola;
+    if (eqInput && !eqInput.value.trim()) {
+        eqInput.value = initialExpr;
+    }
+    window.updateArchitectureBase(initialExpr, getBaseMaterialSelected(), {
+        showErrors: false,
+        advanceStep: false
+    });
 }
 
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bindControls);
+    document.addEventListener('DOMContentLoaded', initArchitectureBuilder, { once: true });
 } else {
-    bindControls();
+    initArchitectureBuilder();
 }
-
-window.dispatchEvent(new CustomEvent('builder3d:ready'));

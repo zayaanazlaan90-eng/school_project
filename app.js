@@ -42,3 +42,16 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     plotBtn.addEventListener("click", handlePlot);
 });
+document.addEventListener("DOMContentLoaded", () => {
+  if (typeof window.createWorkingRoof === "function") {
+    const roof = window.createWorkingRoof({
+      style: "gable",
+      width: 10,
+      depth: 8,
+      height: 3,
+    });
+    console.log("Working roof initialized:", roof);
+  } else {
+    console.warn("createWorkingRoof is not available yet.");
+  }
+});
