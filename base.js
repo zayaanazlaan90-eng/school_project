@@ -22,6 +22,13 @@ import {
 let simultaneousMode = 'sum';
 let lastCompiledFns = [];
 
+// Fix unary minus precedence before ^ (e.g., "-x^2 + 4" -> "-(x^2) + 4" instead of "(-x)^2 + 4")
+function normalizeUnaryExponentPrecedence(expr, variableName = 'x') {
+    const v = variableName;
+    const regex = new RegExp(`(^|[+\\-*/=(,\\s])-(${v}(?:\\s*\\^\\s*(?:\\([^()]+\\)|[0-9.]+))+)`, 'gi');
+    return String(expr || '').replace(regex, '$1-($2)');
+}
+
 function splitSimultaneousExpressions(rawInput) {
     const text = String(rawInput || '').trim();
     if (!text) return [];
@@ -48,26 +55,28 @@ function parseBaseEquationItem(exprPart, idx) {
         const rhsRaw = xOfYMatch[1].trim();
         // Only treat as x = g(y) when rhs uses "y" and does not use "x"
         if (/\by\b/i.test(rhsRaw) && !/\bx\b/i.test(rhsRaw)) {
-            const rhsAsXExpr = rhsRaw.replace(/\by\b/gi, 'x');
-            const jsExpr = prepareMathExpression(rhsAsXExpr);
+            const rhsAsXExpr = normalizeUnaryExponentPrecedence(rhsRaw.replace(/\by\b/gi, 'x'), 'x');
+            const jsExpr = prepareMathExpression(`y = ${rhsAsXExpr}`);
             if (!jsExpr) {
                 return {
-                    error: `Invalid equation #${idx + 1} ("${exprPart}"). Use expressions like x = y - 2 or y = x^2.`
+                    error: `Invalid equation #${idx + 1} ("${exprPart}"). Use expressions like x = y^2 or x = -2y + 3.`
                 };
             }
 
+            const yBodyJs = jsExpr.replace(/\bx\b/g, 'y');
             let gFn;
             try {
-                gFn = new Function('y', `return (${jsExpr.replace(/\bx\b/g, 'y')});`);
+                gFn = new Function('y', `return (${yBodyJs});`);
             } catch (err) {
                 return { error: `Syntax error in equation #${idx + 1} (${err.message}).` };
             }
 
-            // Sample x = g(y) across y in [-10, 10] without clamping ends
-            const sampleCount = 600;
+            // Sample upper branch y >= 0 across [0, 40] for smooth, single-valued top profile
+            const sampleCount = 2000;
+            const yMax = 40;
             const ySamples = [];
             for (let i = 0; i <= sampleCount; i++) {
-                const yVal = -10 + (i / sampleCount) * 20;
+                const yVal = (i / sampleCount) * yMax;
                 const xVal = safeEvalY(gFn, yVal);
                 if (Number.isFinite(xVal)) {
                     ySamples.push({ xVal, yVal });
@@ -77,47 +86,83 @@ function parseBaseEquationItem(exprPart, idx) {
                 return { error: `Equation #${idx + 1} did not produce valid numeric values.` };
             }
 
-            const sortedPts = [...ySamples].sort((a, b) => a.xVal - b.xVal);
-            const firstPt = sortedPts[0];
-            const lastPt = sortedPts[sortedPts.length - 1];
-            const dxTotal = lastPt.xVal - firstPt.xVal;
-            const slopeYPerX = Math.abs(dxTotal) > 1e-9 ? (lastPt.yVal - firstPt.yVal) / dxTotal : 0;
+            // Split into monotonic segments in x so upper/lower branches never interleave
+            const segments = [];
+            let currentSeg = [ySamples[0]];
+            let prevDir = 0;
+
+            for (let i = 1; i < ySamples.length; i++) {
+                const prev = ySamples[i - 1];
+                const curr = ySamples[i];
+                const dx = curr.xVal - prev.xVal;
+                const dir = Math.abs(dx) < 1e-12 ? prevDir : (dx > 0 ? 1 : -1);
+
+                if (prevDir !== 0 && dir !== 0 && dir !== prevDir) {
+                    segments.push(currentSeg);
+                    currentSeg = [prev, curr];
+                } else {
+                    currentSeg.push(curr);
+                }
+                if (dir !== 0) prevDir = dir;
+            }
+            if (currentSeg.length) segments.push(currentSeg);
+
+            const sortedSegments = segments.map((seg) =>
+                seg[0].xVal <= seg[seg.length - 1].xVal ? seg : [...seg].reverse()
+            );
 
             const fnFromX = (xMath) => {
-                if (Math.abs(dxTotal) < 1e-9) {
-                    return firstPt.yVal;
-                }
-                if (xMath <= firstPt.xVal) {
-                    return firstPt.yVal + (xMath - firstPt.xVal) * slopeYPerX;
-                }
-                if (xMath >= lastPt.xVal) {
-                    return lastPt.yVal + (xMath - lastPt.xVal) * slopeYPerX;
+                const roots = [];
+
+                for (let s = 0; s < sortedSegments.length; s++) {
+                    const seg = sortedSegments[s];
+                    const minSegX = seg[0].xVal;
+                    const maxSegX = seg[seg.length - 1].xVal;
+
+                    // Skip segments where xMath is outside the real solution domain
+                    if (xMath < minSegX - 1e-6 || xMath > maxSegX + 1e-6) {
+                        continue;
+                    }
+
+                    if (seg.length === 1 || Math.abs(maxSegX - minSegX) < 1e-12) {
+                        roots.push(seg[0].yVal);
+                        continue;
+                    }
+
+                    let lo = 0;
+                    let hi = seg.length - 1;
+                    while (hi - lo > 1) {
+                        const mid = (lo + hi) >> 1;
+                        if (seg[mid].xVal <= xMath) lo = mid;
+                        else hi = mid;
+                    }
+
+                    const p0 = seg[lo];
+                    const p1 = seg[hi];
+                    const dx = p1.xVal - p0.xVal;
+                    const alpha = Math.abs(dx) < 1e-12
+                        ? 0
+                        : Math.min(1, Math.max(0, (xMath - p0.xVal) / dx));
+                    roots.push(p0.yVal + alpha * (p1.yVal - p0.yVal));
                 }
 
-                let lo = 0;
-                let hi = sortedPts.length - 1;
-                while (hi - lo > 1) {
-                    const mid = (lo + hi) >> 1;
-                    if (sortedPts[mid].xVal <= xMath) lo = mid;
-                    else hi = mid;
+                // Outside real domain (e.g., x < 0 for x = y^2), return 0 cleanly instead of spikes
+                if (!roots.length) {
+                    return 0;
                 }
 
-                const p0 = sortedPts[lo];
-                const p1 = sortedPts[hi];
-                const dx = p1.xVal - p0.xVal;
-                if (Math.abs(dx) < 1e-9) return p0.yVal;
-
-                const alpha = (xMath - p0.xVal) / dx;
-                return p0.yVal + alpha * (p1.yVal - p0.yVal);
+                // Always select the highest non-negative root y >= 0
+                return Math.max(0, ...roots);
             };
 
             return {
-                item: { expr: exprPart, jsExpr, fn: fnFromX, axisType: 'x-of-y' }
+                item: { expr: exprPart, jsExpr: yBodyJs, fn: fnFromX, axisType: 'x-of-y' }
             };
         }
     }
 
-    const jsExpr = prepareMathExpression(exprPart);
+    const fixedExprPart = normalizeUnaryExponentPrecedence(cleaned, 'x');
+    const jsExpr = prepareMathExpression(fixedExprPart);
     if (!jsExpr) {
         return {
             error: `Invalid equation #${idx + 1} ("${exprPart}"). Use expressions in x like y = x^2 or y = 2x + 5.`
@@ -220,25 +265,26 @@ function computeBaseLayoutMetrics(evalFn, breadthB = archState.currentB) {
     const depthWidth = Math.min(Math.max(Math.abs(Number.isFinite(signedBreadth) && signedBreadth !== 0 ? signedBreadth : 4.5), 0.5), 24.0);
     const halfSpan = spanLength / 2;
 
-    const minRawY = rawPoints.length ? Math.min(...rawPoints.map((p) => p.yRaw)) : 0;
-    const lift = -minRawY;
+    // Preserve true y >= 0 so sign flips (-x^2 + 4 vs x^2) and constant offsets (+4) render accurately
+    const positiveVals = rawPoints.map((p) => Math.max(0, Number.isFinite(p.yRaw) ? p.yRaw : 0));
+    const maxPositive = positiveVals.length ? Math.max(...positiveVals, 1e-6) : 1e-6;
 
-    const shiftedVals = rawPoints.map((p) => Math.max(0, p.yRaw + lift));
-    const maxShifted = shiftedVals.length ? Math.max(...shiftedVals, 1e-6) : 1e-6;
-    const autoScaleY = maxShifted > 60 ? (4.8 / maxShifted) : 0.08;
+    const hasXOfY = lastCompiledFns.some((item) => item.axisType === 'x-of-y');
+    const autoScaleY = maxPositive > 60
+        ? (4.8 / maxPositive)
+        : (hasXOfY ? Math.max(0.275, 2.4 / maxPositive) : 0.08);
     const scaleY = archState.currentHeightScaleOverride !== null ? archState.currentHeightScaleOverride : autoScaleY;
 
     const evalTopY = (x3D) => {
         const clampedT = Math.min(1, Math.max(0, (x3D + halfSpan) / spanLength));
         const xMath = -baseLength / 2 + clampedT * baseLength;
         const rawY = safeEvalY(evalFn, xMath);
-        return Math.max(0, rawY + lift) * scaleY;
+        return Math.max(0, Number.isFinite(rawY) ? rawY : 0) * scaleY;
     };
 
     let maxTopY = 0;
-    for (let i = 0; i < rawPoints.length; i++) {
-        const shiftedY = Math.max(0, rawPoints[i].yRaw + lift);
-        const y3D = shiftedY * scaleY;
+    for (let i = 0; i < positiveVals.length; i++) {
+        const y3D = positiveVals[i] * scaleY;
         if (y3D > maxTopY) maxTopY = y3D;
     }
 
@@ -248,7 +294,7 @@ function computeBaseLayoutMetrics(evalFn, breadthB = archState.currentB) {
         depthWidth,
         halfSpan,
         maxHeight: Math.max(0.02, maxTopY),
-        lift,
+        lift: 0,
         scaleY,
         baseLength,
         evalTopY
@@ -256,14 +302,14 @@ function computeBaseLayoutMetrics(evalFn, breadthB = archState.currentB) {
 }
 
 function buildGeometryFromPoints(rawPoints, layout) {
-    const { spanLength, depthWidth, halfSpan, lift, scaleY } = layout;
+    const { spanLength, depthWidth, halfSpan, scaleY } = layout;
     const profileShape = new THREE.Shape();
     profileShape.moveTo(-halfSpan, 0);
 
     for (let i = 0; i < rawPoints.length; i++) {
         const x3D = -halfSpan + rawPoints[i].t * spanLength;
-        const shiftedY = Math.max(0, rawPoints[i].yRaw + lift);
-        const y3D = shiftedY * scaleY;
+        const clampedY = Math.max(0, Number.isFinite(rawPoints[i].yRaw) ? rawPoints[i].yRaw : 0);
+        const y3D = clampedY * scaleY;
         profileShape.lineTo(x3D, y3D);
     }
 
