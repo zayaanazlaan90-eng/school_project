@@ -3,6 +3,7 @@ import {
     scene,
     WALL_GLASS_TYPES,
     archState,
+    getEffectiveWallMetrics,
     registerArchitectureHooks,
     goToBuildStep,
     normalizeWallMaterial,
@@ -47,6 +48,7 @@ function getFrontBackWallControls(which) {
     const config = {
         front: {
             panelId: 'step-panel-2',
+            formId: 'front-wall-form',
             inputId: 'front-wall-input',
             btnId: 'build-front-wall-btn',
             altBtnId: 'front-wall-btn',
@@ -54,15 +56,17 @@ function getFrontBackWallControls(which) {
         },
         back: {
             panelId: 'step-panel-3',
+            formId: 'back-wall-form',
             inputId: 'back-wall-input',
             btnId: 'build-back-wall-btn',
             altBtnId: 'back-wall-btn',
             matAttr: '[data-back-wall-material]'
         }
     }[which];
-    if (!config) return { inputEl: null, btnEl: null };
+    if (!config) return { formEl: null, inputEl: null, btnEl: null };
 
     const panel = document.getElementById(config.panelId);
+    const formEl = document.getElementById(config.formId) || panel?.querySelector('form') || null;
     const inputEl =
         document.getElementById(config.inputId) ||
         panel?.querySelector('input[type="text"], input:not([type="number"]):not([type="hidden"])') ||
@@ -75,7 +79,7 @@ function getFrontBackWallControls(which) {
         panel?.querySelector(`button[type="submit"], button:not(${config.matAttr}):not(.btn-step-back)`) ||
         null;
 
-    return { inputEl, btnEl };
+    return { formEl, inputEl, btnEl };
 }
 
 function normalizeMathBody(rawBody, allowedVars = ['x']) {
@@ -109,7 +113,6 @@ function normalizeMathBody(rawBody, allowedVars = ['x']) {
         .replace(/(?<!Math\.|[a-zA-Z0-9_])e(?![a-zA-Z0-9_])/g, 'Math.E');
 
     try {
-        // eslint-disable-next-line no-new-func
         const testFn = new Function(...allowedVars, `return (${expr});`);
         testFn(...allowedVars.map(() => 1));
         return expr;
@@ -126,7 +129,6 @@ function parseFrontBackEquation(rawInput, defaultZ) {
     const lhs = eqMatch ? eqMatch[1].replace(/\s+/g, '').toLowerCase() : 'y';
     const rhs = eqMatch ? eqMatch[2].trim() : trimmed;
 
-    // Case 1: z = ...
     if (lhs === 'z' || lhs === 'z(x)' || lhs === 'z(y)') {
         const usesY = lhs === 'z(y)' || (/\by\b/i.test(rhs) && !/\bx\b/i.test(rhs));
         if (usesY) {
@@ -139,7 +141,6 @@ function parseFrontBackEquation(rawInput, defaultZ) {
 
         if (!/\bx\b/i.test(rhs)) {
             try {
-                // eslint-disable-next-line no-new-func
                 const val = Number(new Function(`return (${jsExpr});`)());
                 if (Number.isFinite(val)) {
                     return { mode: 'plane', coordValue: val };
@@ -151,7 +152,6 @@ function parseFrontBackEquation(rawInput, defaultZ) {
         return { mode: 'floorCurve', jsExpr };
     }
 
-    // Case 2: y = f(x), f(x) = ..., or bare expression in x
     if (lhs === 'y' || lhs === 'y(x)' || lhs === 'f(x)' || !eqMatch) {
         const jsExpr = normalizeMathBody(rhs, ['x']);
         if (jsExpr) {
@@ -169,7 +169,8 @@ function parseFrontBackEquation(rawInput, defaultZ) {
     return null;
 }
 
-function buildExtrudedFloorCurveMesh(pointsXZ, wallHeight, thickness, wallMat) {
+function buildExtrudedFloorCurveMesh(pointsXZ, signedWallHeight, thickness, wallMat) {
+    const absHeight = Math.max(0.25, Math.abs(signedWallHeight));
     const halfThick = thickness / 2;
     const leftSide = [];
     const rightSide = [];
@@ -204,13 +205,16 @@ function buildExtrudedFloorCurveMesh(pointsXZ, wallHeight, thickness, wallMat) {
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, {
-        depth: wallHeight,
+        depth: absHeight,
         bevelEnabled: false,
         steps: 1,
         curveSegments: 1
     });
 
     geo.rotateX(-Math.PI / 2);
+    if (signedWallHeight < 0) {
+        geo.translate(0, -absHeight, 0);
+    }
     geo.computeVertexNormals();
 
     const mesh = new THREE.Mesh(geo, wallMat);
@@ -231,28 +235,33 @@ export function clearFrontBackWall(which) {
 }
 
 export function buildFrontBackWallMesh(parsed, defaultZ, wallMaterialType, isFront) {
+    const which = isFront ? 'front' : 'back';
     const {
-        spanLength = 4,
-        depthWidth = 4,
-        halfSpan = 2,
-        baseLength = spanLength
-    } = archState.activeBaseMetrics || {};
+        spanLength,
+        halfSpan,
+        depthWidth,
+        halfDepth,
+        absLen,
+        lenSign,
+        breadthSign,
+        verticalSign,
+        absVerticalScale
+    } = getEffectiveWallMetrics(which);
 
     const wallMat = createWallMaterial(wallMaterialType, isFront);
     const thickness = WALL_GLASS_TYPES.has(normalizeWallMaterial(wallMaterialType)) ? 0.06 : 0.14;
-    const halfDepth = Math.max(0.25, depthWidth / 2);
-    const heightFactor = Number(archState.currentWallHeightFactor) || 1.0;
 
-    // Full room height in world units (independent of base auto-scale)
-    const wallHeight = Math.max(0.5, DEFAULT_WALL_HEIGHT * heightFactor);
-    const effectiveSpan = baseLength > 0 ? baseLength : spanLength;
+    const absWallHeight = Math.max(0.4, DEFAULT_WALL_HEIGHT * absVerticalScale);
+    const signedWallHeight = verticalSign * absWallHeight;
+    const effectiveDefaultZ = (isFront ? halfDepth : -halfDepth) * breadthSign;
+    const zScale = depthWidth / 4.5;
 
-    // 1. Flat vertical plane (e.g. z = 3 or z = -3)
+    // 1. Flat vertical plane (e.g. z = 3 or z = -3) — scales smoothly with Breadth/Z slider
     if (parsed.mode === 'plane') {
-        const rawCoord = parsed.coordValue ?? parsed.zValue ?? defaultZ;
-        const clampedZ = Math.min(halfDepth, Math.max(-halfDepth, rawCoord));
-        const geo = new THREE.BoxGeometry(spanLength, wallHeight, thickness);
-        geo.translate(0, wallHeight / 2, clampedZ);
+        const baseCoord = parsed.coordValue ?? parsed.zValue ?? (isFront ? 2.25 : -2.25);
+        const scaledZ = Math.min(24, Math.max(-24, baseCoord * zScale * breadthSign));
+        const geo = new THREE.BoxGeometry(spanLength, absWallHeight, thickness);
+        geo.translate(0, signedWallHeight / 2, scaledZ);
         const mesh = new THREE.Mesh(geo, wallMat);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -261,7 +270,6 @@ export function buildFrontBackWallMesh(parsed, defaultZ, wallMaterialType, isFro
 
     // 2. Floor-path curve in XZ plane (e.g. z = 0.25abs(x) - 3.5)
     if (parsed.mode === 'floorCurve') {
-        // eslint-disable-next-line no-new-func
         const fn = new Function('x', `return (${parsed.jsExpr});`);
         const steps = 240;
         const pointsXZ = [];
@@ -269,22 +277,23 @@ export function buildFrontBackWallMesh(parsed, defaultZ, wallMaterialType, isFro
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
             const x3D = -halfSpan + t * spanLength;
-            const xMath = -effectiveSpan / 2 + t * effectiveSpan;
+            const xMath = (-absLen / 2 + t * absLen) * lenSign;
 
             let zMath = safeEvalY(fn, xMath);
             if (!Number.isFinite(zMath) || Number.isNaN(zMath)) {
-                zMath = defaultZ;
+                zMath = effectiveDefaultZ;
+            } else {
+                zMath *= zScale * breadthSign;
             }
-            const clampedZ = Math.min(halfDepth, Math.max(-halfDepth, zMath));
+            const clampedZ = Math.min(24, Math.max(-24, zMath));
             pointsXZ.push({ x: x3D, z: clampedZ });
         }
 
-        return buildExtrudedFloorCurveMesh(pointsXZ, wallHeight, thickness, wallMat);
+        return buildExtrudedFloorCurveMesh(pointsXZ, signedWallHeight, thickness, wallMat);
     }
 
     // 3. Sloped/curved profile along Y (e.g. z = 0.2y + 2)
     if (parsed.mode === 'profileY') {
-        // eslint-disable-next-line no-new-func
         const fn = new Function('y', `return (${parsed.jsExpr});`);
         const steps = 120;
         const frontPts = [];
@@ -292,10 +301,14 @@ export function buildFrontBackWallMesh(parsed, defaultZ, wallMaterialType, isFro
 
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
-            const y3D = t * wallHeight;
+            const y3D = t * signedWallHeight;
             let zMath = Number(fn(y3D));
-            if (!Number.isFinite(zMath) || Number.isNaN(zMath)) zMath = defaultZ;
-            const clampedZ = Math.min(halfDepth, Math.max(-halfDepth, zMath));
+            if (!Number.isFinite(zMath) || Number.isNaN(zMath)) {
+                zMath = effectiveDefaultZ;
+            } else {
+                zMath *= zScale * breadthSign;
+            }
+            const clampedZ = Math.min(24, Math.max(-24, zMath));
             frontPts.push(new THREE.Vector2(-clampedZ - thickness / 2, y3D));
             backPts.push(new THREE.Vector2(-clampedZ + thickness / 2, y3D));
         }
@@ -322,9 +335,7 @@ export function buildFrontBackWallMesh(parsed, defaultZ, wallMaterialType, isFro
         return mesh;
     }
 
-    // 4. Height Curve: y = f(x) extruded vertically from y = 0 up to y_wall * heightFactor
-    // (Does NOT multiply by base auto-scale scaleY so walls keep full room height)
-    // eslint-disable-next-line no-new-func
+    // 4. Height Curve: y = f(x) extruded vertically (independent X, Y, Z per wall)
     const fn = new Function('x', `return (${parsed.jsExpr});`);
     const shape = new THREE.Shape();
     shape.moveTo(-halfSpan, 0);
@@ -333,15 +344,16 @@ export function buildFrontBackWallMesh(parsed, defaultZ, wallMaterialType, isFro
     for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const x3D = -halfSpan + t * spanLength;
-        const xMath = -effectiveSpan / 2 + t * effectiveSpan;
+        const xMath = (-absLen / 2 + t * absLen) * lenSign;
 
         let evaluated = safeEvalY(fn, xMath);
         if (!Number.isFinite(evaluated) || Number.isNaN(evaluated)) {
             evaluated = DEFAULT_WALL_HEIGHT;
         }
 
-        const clampedY = Math.min(20, Math.max(0, evaluated));
-        const yVal = Math.max(0.25, clampedY * heightFactor);
+        const clampedY = Math.min(20, Math.max(-20, evaluated));
+        const signedY = clampedY * absVerticalScale * verticalSign;
+        const yVal = Math.abs(signedY) < 0.25 ? (verticalSign * 0.25) : signedY;
 
         shape.lineTo(x3D, yVal);
     }
@@ -356,7 +368,7 @@ export function buildFrontBackWallMesh(parsed, defaultZ, wallMaterialType, isFro
         curveSegments: 24
     });
 
-    const wallZ = isFront ? (halfDepth - thickness / 2) : (-halfDepth + thickness / 2);
+    const wallZ = (isFront ? (halfDepth - thickness / 2) : (-halfDepth + thickness / 2)) * breadthSign;
     geo.translate(0, 0, wallZ);
     geo.computeVertexNormals();
 
@@ -370,7 +382,10 @@ function applyFrontBackWallInternal(which, expr, materialType, showErrors = true
     const map = {
         front: {
             isFront: true,
-            getDefault: () => archState.activeBaseMetrics.depthWidth / 2,
+            getDefault: () => {
+                const { halfDepth, breadthSign } = getEffectiveWallMetrics('front');
+                return halfDepth * breadthSign;
+            },
             setExpr: (v) => { archState.lastFrontWallExpr = v; },
             setMat: (m) => { archState.currentFrontWallMaterial = m; },
             getMat: () => archState.currentFrontWallMaterial,
@@ -379,7 +394,10 @@ function applyFrontBackWallInternal(which, expr, materialType, showErrors = true
         },
         back: {
             isFront: false,
-            getDefault: () => -archState.activeBaseMetrics.depthWidth / 2,
+            getDefault: () => {
+                const { halfDepth, breadthSign } = getEffectiveWallMetrics('back');
+                return -halfDepth * breadthSign;
+            },
             setExpr: (v) => { archState.lastBackWallExpr = v; },
             setMat: (m) => { archState.currentBackWallMaterial = m; },
             getMat: () => archState.currentBackWallMaterial,
@@ -410,38 +428,45 @@ function applyFrontBackWallInternal(which, expr, materialType, showErrors = true
 
     map.setExpr(trimmed);
     clearFrontBackWall(which);
-    if (archState.baseMesh) {
-        const mesh = buildFrontBackWallMesh(parsed, map.getDefault(), map.getMat(), map.isFront);
-        map.setMesh(mesh);
-        scene.add(mesh);
-    }
+    const mesh = buildFrontBackWallMesh(parsed, map.getDefault(), map.getMat(), map.isFront);
+    map.setMesh(mesh);
+    scene.add(mesh);
     return true;
 }
 
+function getLatestFrontBackExpr(which) {
+    const saved = which === 'front' ? archState.lastFrontWallExpr : archState.lastBackWallExpr;
+    if (saved) return saved;
+    const { inputEl } = getFrontBackWallControls(which);
+    return inputEl?.value ? String(inputEl.value).trim() : null;
+}
+
+export function refreshSingleFrontBackWall(which) {
+    const expr = getLatestFrontBackExpr(which);
+    if (!expr) return;
+    const mat = which === 'front' ? archState.currentFrontWallMaterial : archState.currentBackWallMaterial;
+    applyFrontBackWallInternal(which, expr, mat, false);
+}
+
 export function refreshFrontBackWalls() {
-    if (!archState.baseMesh) return;
-
-    if (archState.lastFrontWallExpr) {
-        applyFrontBackWallInternal('front', archState.lastFrontWallExpr, archState.currentFrontWallMaterial, false);
-    }
-
-    if (archState.lastBackWallExpr) {
-        applyFrontBackWallInternal('back', archState.lastBackWallExpr, archState.currentBackWallMaterial, false);
-    }
+    refreshSingleFrontBackWall('front');
+    refreshSingleFrontBackWall('back');
 }
 
 window.setFrontWallMaterial = function (materialType) {
     archState.currentFrontWallMaterial = normalizeWallMaterial(materialType, archState.currentFrontWallMaterial);
-    if (archState.lastFrontWallExpr) {
-        return window.updateFrontWall(archState.lastFrontWallExpr, archState.currentFrontWallMaterial);
+    const expr = getLatestFrontBackExpr('front');
+    if (expr) {
+        return window.updateFrontWall(expr, archState.currentFrontWallMaterial);
     }
     return true;
 };
 
 window.setBackWallMaterial = function (materialType) {
     archState.currentBackWallMaterial = normalizeWallMaterial(materialType, archState.currentBackWallMaterial);
-    if (archState.lastBackWallExpr) {
-        return window.updateBackWall(archState.lastBackWallExpr, archState.currentBackWallMaterial);
+    const expr = getLatestFrontBackExpr('back');
+    if (expr) {
+        return window.updateBackWall(expr, archState.currentBackWallMaterial);
     }
     return true;
 };
@@ -451,9 +476,8 @@ window.updateBackWall = (expr, materialType) => applyFrontBackWallInternal('back
 
 registerArchitectureHooks({
     refreshFrontBackWalls,
-    clearWall: (which) => {
-        if (which === 'front' || which === 'back') clearFrontBackWall(which);
-    }
+    refreshSingleFrontBackWall,
+    clearFrontBackWall
 });
 
 function bindFrontBackWallControls() {
@@ -472,13 +496,23 @@ function bindFrontBackWallControls() {
     }
 
     const wireFrontBackWall = (which, nextStep) => {
-        const { inputEl: wallInput, btnEl: wallBtn } = getFrontBackWallControls(which);
+        const { formEl, inputEl: wallInput, btnEl: wallBtn } = getFrontBackWallControls(which);
         if (!wallInput) return;
 
         let debounceTimer = null;
         const getMat = () => {
             const sel = getFrontBackMaterialSelectEl(which);
             return sel && sel.value ? normalizeWallMaterial(sel.value) : null;
+        };
+
+        const commitAndAdvance = (e) => {
+            e.preventDefault();
+            clearTimeout(debounceTimer);
+            const ok = applyFrontBackWallInternal(which, wallInput.value, getMat(), true);
+            if (ok && nextStep) {
+                archState.highestUnlockedStep = Math.max(archState.highestUnlockedStep, nextStep);
+                goToBuildStep(nextStep);
+            }
         };
 
         wallInput.addEventListener('input', () => {
@@ -490,26 +524,16 @@ function bindFrontBackWallControls() {
 
         wallInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
-                e.preventDefault();
-                clearTimeout(debounceTimer);
-                const ok = applyFrontBackWallInternal(which, wallInput.value, getMat(), true);
-                if (ok && nextStep) {
-                    archState.highestUnlockedStep = Math.max(archState.highestUnlockedStep, nextStep);
-                    goToBuildStep(nextStep);
-                }
+                commitAndAdvance(e);
             }
         });
 
+        if (formEl) {
+            formEl.addEventListener('submit', commitAndAdvance);
+        }
+
         if (wallBtn) {
-            wallBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                clearTimeout(debounceTimer);
-                const ok = applyFrontBackWallInternal(which, wallInput.value, getMat(), true);
-                if (ok && nextStep) {
-                    archState.highestUnlockedStep = Math.max(archState.highestUnlockedStep, nextStep);
-                    goToBuildStep(nextStep);
-                }
-            });
+            wallBtn.addEventListener('click', commitAndAdvance);
         }
     };
 

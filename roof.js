@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+const PYTHON_ROOF_API_URL = 'http://127.0.0.1:8000/api/evaluate-roof';
+
 let sceneCoreMod = null;
 try {
     sceneCoreMod = await import('./sceneCore.js');
@@ -9,9 +11,11 @@ try {
 
 let roofMesh = null;
 let lastRoofExpr = null;
-let lastRoofCompiledFn = null;
-let lastCompiledRoofFns = [];
+let lastRoofEvaluatedData = null;
+let activeRoofFetchController = null;
+
 let simultaneousRoofMode = 'sum'; // 'sum' or 'layered'
+let roofComplexMode = 'real'; // 'real' | 'imag' | 'abs'
 let currentRoofMaterial = 'wood';
 let currentRoofThicknessFactor = 1.0;
 
@@ -27,19 +31,6 @@ let independentRoofScaleOverride = null;
 
 function getSceneRef() {
     return (sceneCoreMod && sceneCoreMod.scene) || (window.archEngine && window.archEngine.scene) || null;
-}
-
-function getSafeEvalYRef() {
-    if (sceneCoreMod && typeof sceneCoreMod.safeEvalY === 'function') return sceneCoreMod.safeEvalY;
-    if (window.archEngine && typeof window.archEngine.safeEvalY === 'function') return window.archEngine.safeEvalY;
-    return (fn, x) => {
-        try {
-            const v = fn(x);
-            return Number.isFinite(v) ? v : NaN;
-        } catch {
-            return NaN;
-        }
-    };
 }
 
 function getNormalizeMaterialRef() {
@@ -79,224 +70,6 @@ function getProceduralTextureRef() {
     return () => null;
 }
 
-function normalizeUnaryExponentPrecedence(expr, variableName = 'x') {
-    const v = variableName;
-    const regex = new RegExp(`(^|[+\\-*/=(,\\s])-(${v}(?:\\s*\\^\\s*(?:\\([^()]+\\)|[0-9.]+))+)`, 'gi');
-    return String(expr || '').replace(regex, '$1-($2)');
-}
-
-function prepareRoofMathExpression(rawExpr) {
-    let cleaned = String(rawExpr || '')
-        .trim()
-        .replace(/[\u2212\u2013\u2014]/g, '-');
-
-    cleaned = cleaned.replace(/^(?:y|f\s*\(\s*x\s*\))\s*=\s*/i, '').trim();
-    if (!cleaned) return null;
-
-    cleaned = normalizeUnaryExponentPrecedence(cleaned, 'x');
-
-    if (sceneCoreMod && typeof sceneCoreMod.prepareMathExpression === 'function') {
-        const res = sceneCoreMod.prepareMathExpression(`y = ${cleaned}`);
-        if (res) return res;
-    }
-    if (window.archEngine && typeof window.archEngine.prepareMathExpression === 'function') {
-        const res = window.archEngine.prepareMathExpression(`y = ${cleaned}`);
-        if (res) return res;
-    }
-
-    return cleaned
-        .replace(/\^/g, '**')
-        .replace(/(\d)(x|\()/gi, '$1*$2')
-        .replace(/(\))(\d|x|\()/gi, '$1*$2')
-        .replace(/\b(sin|cos|tan|sqrt|abs|log|exp|pow|min|max|PI|E)\b/gi, (m) => {
-            const up = m.toUpperCase();
-            if (up === 'PI' || up === 'E') return `Math.${up}`;
-            return `Math.${m.toLowerCase()}`;
-        });
-}
-
-function splitSimultaneousRoofExpressions(rawInput) {
-    const text = String(rawInput || '').trim();
-    if (!text) return [];
-
-    const normalizedBreaks = text
-        .replace(/;/g, '\n')
-        .replace(/\s+(?=(?:y|x|f\(x\))\s*=)/gi, '\n');
-
-    return normalizedBreaks
-        .split(/\r?\n/)
-        .map((part) => part.trim())
-        .filter(Boolean);
-}
-
-function parseRoofEquationItem(exprPart, idx) {
-    const safeEval = getSafeEvalYRef();
-    const cleaned = String(exprPart || '')
-        .trim()
-        .replace(/[\u2212\u2013\u2014]/g, '-');
-
-    const xOfYMatch = cleaned.match(/^x\s*=\s*(.+)$/i);
-    if (xOfYMatch) {
-        const rhsRaw = xOfYMatch[1].trim();
-        if (/\by\b/i.test(rhsRaw) && !/\bx\b/i.test(rhsRaw)) {
-            const rhsAsXExpr = normalizeUnaryExponentPrecedence(rhsRaw.replace(/\by\b/gi, 'x'), 'x');
-            const jsExpr = prepareRoofMathExpression(rhsAsXExpr);
-            if (!jsExpr) {
-                return {
-                    error: `Invalid roof equation #${idx + 1} ("${exprPart}"). Use expressions like x = y^2 or x = -2y + 3.`
-                };
-            }
-
-            const yBodyJs = jsExpr.replace(/\bx\b/g, 'y');
-            let gFn;
-            try {
-                gFn = new Function('y', `return (${yBodyJs});`);
-            } catch (err) {
-                return { error: `Syntax error in roof equation #${idx + 1} (${err.message}).` };
-            }
-
-            const sampleCount = 2000;
-            const yMax = 40;
-            const ySamples = [];
-            for (let i = 0; i <= sampleCount; i++) {
-                const yVal = (i / sampleCount) * yMax;
-                const xVal = safeEval(gFn, yVal);
-                if (Number.isFinite(xVal)) {
-                    ySamples.push({ xVal, yVal });
-                }
-            }
-            if (!ySamples.length) {
-                return { error: `Roof equation #${idx + 1} did not produce valid numeric values.` };
-            }
-
-            const segments = [];
-            let currentSeg = [ySamples[0]];
-            let prevDir = 0;
-
-            for (let i = 1; i < ySamples.length; i++) {
-                const prev = ySamples[i - 1];
-                const curr = ySamples[i];
-                const dx = curr.xVal - prev.xVal;
-                const dir = Math.abs(dx) < 1e-12 ? prevDir : (dx > 0 ? 1 : -1);
-
-                if (prevDir !== 0 && dir !== 0 && dir !== prevDir) {
-                    segments.push(currentSeg);
-                    currentSeg = [prev, curr];
-                } else {
-                    currentSeg.push(curr);
-                }
-                if (dir !== 0) prevDir = dir;
-            }
-            if (currentSeg.length) segments.push(currentSeg);
-
-            const sortedSegments = segments.map((seg) =>
-                seg[0].xVal <= seg[seg.length - 1].xVal ? seg : [...seg].reverse()
-            );
-
-            const fnFromX = (xMath) => {
-                const roots = [];
-
-                for (let s = 0; s < sortedSegments.length; s++) {
-                    const seg = sortedSegments[s];
-                    const minSegX = seg[0].xVal;
-                    const maxSegX = seg[seg.length - 1].xVal;
-
-                    if (xMath < minSegX - 1e-6 || xMath > maxSegX + 1e-6) {
-                        continue;
-                    }
-
-                    if (seg.length === 1 || Math.abs(maxSegX - minSegX) < 1e-12) {
-                        roots.push(seg[0].yVal);
-                        continue;
-                    }
-
-                    let lo = 0;
-                    let hi = seg.length - 1;
-                    while (hi - lo > 1) {
-                        const mid = (lo + hi) >> 1;
-                        if (seg[mid].xVal <= xMath) lo = mid;
-                        else hi = mid;
-                    }
-
-                    const p0 = seg[lo];
-                    const p1 = seg[hi];
-                    const dx = p1.xVal - p0.xVal;
-                    const alpha = Math.abs(dx) < 1e-12
-                        ? 0
-                        : Math.min(1, Math.max(0, (xMath - p0.xVal) / dx));
-                    roots.push(p0.yVal + alpha * (p1.yVal - p0.yVal));
-                }
-
-                if (!roots.length) {
-                    return 0;
-                }
-
-                return Math.max(0, ...roots);
-            };
-
-            return {
-                item: { expr: exprPart, jsExpr: yBodyJs, fn: fnFromX, axisType: 'x-of-y' }
-            };
-        }
-    }
-
-    const fixedExprPart = normalizeUnaryExponentPrecedence(cleaned, 'x');
-    const jsExpr = prepareRoofMathExpression(fixedExprPart);
-    if (!jsExpr) {
-        return {
-            error: `Invalid roof equation #${idx + 1} ("${exprPart}"). Use expressions in x like y = -x^2 + 4 or y = 2x + 3.`
-        };
-    }
-
-    let fn;
-    try {
-        fn = new Function('x', `return (${jsExpr});`);
-    } catch (err) {
-        return { error: `Syntax error in roof equation #${idx + 1} (${err.message}).` };
-    }
-
-    const testPoints = sampleRoofEquationPoints(fn, 24, independentRoofBaseLength);
-    const hasFinite = testPoints.some((p) => Number.isFinite(p.yRaw));
-    if (!hasFinite) {
-        return { error: `Roof equation #${idx + 1} did not produce valid numeric values.` };
-    }
-
-    return {
-        item: { expr: exprPart, jsExpr, fn, axisType: 'y-of-x' }
-    };
-}
-
-function compileSimultaneousRoofEquations(rawInput) {
-    const safeEval = getSafeEvalYRef();
-    const parts = splitSimultaneousRoofExpressions(rawInput);
-    if (!parts.length) {
-        return { error: 'Enter a valid equation (e.g. y = -x^2 + 4, x = y^2, or x = -2y + 3).' };
-    }
-
-    const compiled = [];
-    for (let idx = 0; idx < parts.length; idx++) {
-        const parsed = parseRoofEquationItem(parts[idx], idx);
-        if (parsed.error) {
-            return { error: parsed.error };
-        }
-        compiled.push(parsed.item);
-    }
-
-    const combinedFn = (xVal) => {
-        let total = 0;
-        for (const item of compiled) {
-            total += safeEval(item.fn, xVal);
-        }
-        return total;
-    };
-
-    return {
-        compiled,
-        combinedFn,
-        isSimultaneous: compiled.length > 1
-    };
-}
-
 function getIndependentRoofDims() {
     const spanLength = Math.min(Math.max(Math.abs(independentRoofSpan), 2.0), 24.0);
     const depthWidth = Math.min(Math.max(Math.abs(independentRoofDepth), 0.5), 24.0);
@@ -306,49 +79,6 @@ function getIndependentRoofDims() {
         depthWidth,
         halfSpan: spanLength / 2,
         baseLength
-    };
-}
-
-function sampleRoofEquationPoints(fn, segments = 320, baseLength = independentRoofBaseLength) {
-    const safeEval = getSafeEvalYRef();
-    const points = [];
-    const spanX = Math.max(0.5, Math.abs(Number(baseLength)) || 5);
-    const halfSpanX = spanX / 2;
-    for (let i = 0; i <= segments; i++) {
-        const t = i / segments;
-        const xMath = -halfSpanX + t * spanX;
-        const yRaw = safeEval(fn, xMath);
-        points.push({ t, xMath, yRaw });
-    }
-    return points;
-}
-
-function computeRoofLayoutMetrics(evalFn) {
-    const { spanLength, depthWidth, halfSpan, baseLength } = getIndependentRoofDims();
-    const rawPoints = sampleRoofEquationPoints(evalFn, 320, baseLength);
-
-    const positiveVals = rawPoints.map((p) => Math.max(0, Number.isFinite(p.yRaw) ? p.yRaw : 0));
-    const maxPositive = positiveVals.length ? Math.max(...positiveVals, 1e-6) : 1e-6;
-
-    const hasXOfY = lastCompiledRoofFns.some((item) => item.axisType === 'x-of-y');
-    const autoScaleY = maxPositive > 60
-        ? (4.8 / maxPositive)
-        : (hasXOfY ? Math.max(0.275, 2.4 / maxPositive) : 0.25);
-
-    const scaleY = (independentRoofScaleOverride !== null ? independentRoofScaleOverride : autoScaleY) *
-        currentRoofThicknessFactor;
-
-    const slabThickness = Math.max(0.14, Math.min(0.32, depthWidth * 0.04));
-
-    return {
-        rawPoints,
-        spanLength,
-        depthWidth,
-        halfSpan,
-        baseLength,
-        scaleY,
-        slabThickness,
-        autoScaleY
     };
 }
 
@@ -432,37 +162,31 @@ function syncRoofSliderLabels(layout) {
     }
 }
 
-function renderEquationRoof(fn, materialType) {
+function renderEquationRoofFromData(evalData, materialType) {
     const scene = getSceneRef();
-    if (!scene || !fn) {
-        console.warn('Roof render skipped: Three.js scene not found yet.');
+    if (!scene || !evalData || !evalData.rawPoints) {
+        console.warn('Roof render skipped: Three.js scene or evaluated roof data missing.');
         return;
     }
 
-    const safeEval = getSafeEvalYRef();
     const normalizeMat = getNormalizeMaterialRef();
     const getParams = getMaterialParamsRef();
     const createTex = getProceduralTextureRef();
 
     const normalizedMat = normalizeMat(materialType, currentRoofMaterial);
     const params = getParams(normalizedMat);
+    const layout = evalData.metrics;
+    const layers = evalData.layers || [];
 
-    const activeEquations = lastCompiledRoofFns.length > 0 ? lastCompiledRoofFns : [{ fn }];
-    const effectiveFn = activeEquations.length > 1
-        ? (xVal) => activeEquations.reduce((acc, item) => acc + safeEval(item.fn, xVal), 0)
-        : fn;
-
-    const layout = computeRoofLayoutMetrics(effectiveFn);
     disposeRoofObject();
 
-    if (simultaneousRoofMode === 'layered' && activeEquations.length > 1) {
+    if (simultaneousRoofMode === 'layered' && layers.length > 1) {
         const group = new THREE.Group();
         group.name = 'EquationRoofGroup';
-        const sliceDepth = Math.max(0.25, layout.depthWidth / activeEquations.length);
+        const sliceDepth = Math.max(0.25, layout.depthWidth / layers.length);
 
-        activeEquations.forEach((item, index) => {
-            const pts = sampleRoofEquationPoints(item.fn, 320, layout.baseLength);
-            const geo = buildRoofGeometryFromPoints(pts, {
+        layers.forEach((layer, index) => {
+            const geo = buildRoofGeometryFromPoints(layer.points, {
                 ...layout,
                 depthWidth: sliceDepth
             });
@@ -485,7 +209,7 @@ function renderEquationRoof(fn, materialType) {
         roofMesh.position.y = independentRoofElevation;
         scene.add(roofMesh);
     } else {
-        const geo = buildRoofGeometryFromPoints(layout.rawPoints, layout);
+        const geo = buildRoofGeometryFromPoints(evalData.rawPoints, layout);
         const texture = createTex(normalizedMat, 0.35, 0.35);
         const mat = new THREE.MeshStandardMaterial({
             ...(texture ? { map: texture } : {}),
@@ -522,57 +246,173 @@ function getRoofSelectEl() {
 
 function showRoofInputError(message) {
     const inputEl = getRoofInputEl();
+
     if (inputEl && typeof inputEl.setCustomValidity === 'function') {
         inputEl.setCustomValidity(message);
+
         if (typeof inputEl.reportValidity === 'function') {
             inputEl.reportValidity();
         }
-        inputEl.addEventListener('input', () => inputEl.setCustomValidity(''), { once: true });
+
+        inputEl.addEventListener(
+            'input',
+            () => inputEl.setCustomValidity(''),
+            { once: true }
+        );
     }
+
     console.warn(message);
 }
 
-window.updateArchitectureRoof = function (expr, materialType, options = {}) {
+
+// Update roof elevation according to the number of additional floors
+window.updateRoofForFloorCount = function (additionalFloorCount = 0) {
+    const floorHeight = 3.0;
+    const defaultRoofElevation = 3.2;
+
+    const count = Math.max(0, Number(additionalFloorCount) || 0);
+
+    independentRoofElevation =
+        defaultRoofElevation + count * floorHeight;
+
+    if (roofMesh) {
+        roofMesh.position.y = independentRoofElevation;
+    }
+
+    return independentRoofElevation;
+};
+
+
+// Main roof equation update function
+window.updateArchitectureRoof = async function (
+    expr,
+    materialType,
+    options = {}
+) {
     const { showErrors = true } = options;
 
     const trimmed = String(expr || '').trim();
+
     if (!trimmed) {
         lastRoofExpr = null;
-        lastRoofCompiledFn = null;
-        lastCompiledRoofFns = [];
+        lastRoofEvaluatedData = null;
         disposeRoofObject();
         return true;
     }
 
-    const parsed = compileSimultaneousRoofEquations(trimmed);
-    if (parsed.error) {
-        if (showErrors) {
-            showRoofInputError(parsed.error);
+    if (activeRoofFetchController) {
+        activeRoofFetchController.abort();
+    }
+
+    activeRoofFetchController = new AbortController();
+
+    const { spanLength, depthWidth, baseLength } =
+        getIndependentRoofDims();
+
+    try {
+        const response = await fetch(PYTHON_ROOF_API_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            signal: activeRoofFetchController.signal,
+            body: JSON.stringify({
+                expr: trimmed,
+                baseLength,
+                spanLength,
+                depthWidth,
+                heightScaleOverride: independentRoofScaleOverride,
+                thicknessFactor: currentRoofThicknessFactor,
+                complexMode: roofComplexMode
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error(
+                `Server responded with status ${response.status}`
+            );
         }
+
+        const data = await response.json();
+
+        if (data.error) {
+            if (showErrors) {
+                showRoofInputError(data.error);
+            }
+
+            return false;
+        }
+
+        const normalizeMat = getNormalizeMaterialRef();
+
+        lastRoofExpr = trimmed;
+        lastRoofEvaluatedData = data;
+
+        if (materialType) {
+            currentRoofMaterial = normalizeMat(
+                materialType,
+                currentRoofMaterial
+            );
+        }
+
+        renderEquationRoofFromData(
+            data,
+            currentRoofMaterial
+        );
+
+        return true;
+
+    } catch (err) {
+
+        if (err.name === 'AbortError') {
+            return false;
+        }
+
+        if (showErrors) {
+            showRoofInputError(
+                `Python math engine unreachable (${err.message}). Make sure server.py is running.`
+            );
+        }
+
+        return false;
+    }
+};
+
+
+// Create working roof
+window.createWorkingRoof = function (expr, materialType) {
+    return window.updateArchitectureRoof(
+        expr,
+        materialType,
+        { showErrors: true }
+    );
+};
+
+
+// Simultaneous roof mode
+window.setSimultaneousRoofMode = function (mode) {
+    if (mode !== 'sum' && mode !== 'layered') {
         return false;
     }
 
-    const normalizeMat = getNormalizeMaterialRef();
-    lastRoofExpr = trimmed;
-    lastCompiledRoofFns = parsed.compiled;
-    lastRoofCompiledFn = parsed.combinedFn;
-    if (materialType) {
-        currentRoofMaterial = normalizeMat(materialType, currentRoofMaterial);
+    simultaneousRoofMode = mode;
+
+    if (lastRoofEvaluatedData) {
+        renderEquationRoofFromData(
+            lastRoofEvaluatedData,
+            currentRoofMaterial
+        );
     }
 
-    renderEquationRoof(parsed.combinedFn, currentRoofMaterial);
     return true;
 };
 
-window.createWorkingRoof = function (expr, materialType) {
-    return window.updateArchitectureRoof(expr, materialType, { showErrors: true });
-};
 
-window.setSimultaneousRoofMode = function (mode) {
-    if (mode !== 'sum' && mode !== 'layered') return false;
-    simultaneousRoofMode = mode;
-    if (lastRoofCompiledFn) {
-        renderEquationRoof(lastRoofCompiledFn, currentRoofMaterial);
+window.setRoofComplexMode = function (mode) {
+    if (mode !== 'real' && mode !== 'imag' && mode !== 'abs') return false;
+    roofComplexMode = mode;
+    if (lastRoofExpr) {
+        window.updateArchitectureRoof(lastRoofExpr, currentRoofMaterial, { showErrors: true });
     }
     return true;
 };
@@ -580,8 +420,8 @@ window.setSimultaneousRoofMode = function (mode) {
 window.setRoofMaterial = function (materialType) {
     const normalizeMat = getNormalizeMaterialRef();
     currentRoofMaterial = normalizeMat(materialType, currentRoofMaterial);
-    if (lastRoofCompiledFn) {
-        renderEquationRoof(lastRoofCompiledFn, currentRoofMaterial);
+    if (lastRoofEvaluatedData) {
+        renderEquationRoofFromData(lastRoofEvaluatedData, currentRoofMaterial);
     }
     return true;
 };
@@ -590,44 +430,54 @@ window.setRoofScaleFactor = function (factorVal) {
     const parsed = Number(factorVal);
     if (!Number.isFinite(parsed) || parsed <= 0) return false;
     currentRoofThicknessFactor = Math.min(Math.max(parsed, 0.25), 3.0);
-    if (lastRoofCompiledFn) {
-        renderEquationRoof(lastRoofCompiledFn, currentRoofMaterial);
+    if (lastRoofExpr) {
+        window.updateArchitectureRoof(lastRoofExpr, currentRoofMaterial, { showErrors: false });
     }
     return true;
 };
 
 window.setRoofDimensions = function ({ span, depth, baseLength, elevation, heightScale } = {}) {
+    let needsRecompute = false;
+
     if (Number.isFinite(Number(span)) && Number(span) !== 0) {
         independentRoofSpan = Math.abs(Number(span));
+        needsRecompute = true;
     }
     if (Number.isFinite(Number(depth)) && Number(depth) !== 0) {
         independentRoofDepth = Math.abs(Number(depth));
+        needsRecompute = true;
     }
     if (Number.isFinite(Number(baseLength)) && Number(baseLength) !== 0) {
         independentRoofBaseLength = Math.max(0.5, Math.abs(Number(baseLength)));
         if (!Number.isFinite(Number(span))) {
             independentRoofSpan = Math.min(Math.max(independentRoofBaseLength * 1.2, 2.0), 24.0);
         }
+        needsRecompute = true;
     }
     if (Number.isFinite(Number(elevation))) {
         independentRoofElevation = Number(elevation);
+        if (roofMesh) {
+            roofMesh.position.y = independentRoofElevation;
+        }
     }
     if (heightScale === null) {
         independentRoofScaleOverride = null;
+        needsRecompute = true;
     } else if (Number.isFinite(Number(heightScale)) && Number(heightScale) > 0) {
         independentRoofScaleOverride = Number(heightScale);
+        needsRecompute = true;
     }
 
-    if (lastRoofCompiledFn) {
-        renderEquationRoof(lastRoofCompiledFn, currentRoofMaterial);
+    if (needsRecompute && lastRoofExpr) {
+        window.updateArchitectureRoof(lastRoofExpr, currentRoofMaterial, { showErrors: false });
     }
     return true;
 };
 
 // Keep roof independent from base changes: only re-render if a roof already exists
 window.refreshAttachedRoof = function () {
-    if (!lastRoofCompiledFn) return;
-    renderEquationRoof(lastRoofCompiledFn, currentRoofMaterial);
+    if (!lastRoofEvaluatedData) return;
+    renderEquationRoofFromData(lastRoofEvaluatedData, currentRoofMaterial);
 };
 
 // Detect whether "Roof Only" is active in the Numeric Sliders panel
@@ -689,8 +539,8 @@ function applyNumericSliderToRoof(sliderEl) {
             (window.archEngine && typeof window.archEngine.getMetrics === 'function' && window.archEngine.getMetrics().maxHeight) ||
             2.0;
         independentRoofElevation = Math.max(0.2, baseMax * val);
-        if (lastRoofCompiledFn) {
-            renderEquationRoof(lastRoofCompiledFn, currentRoofMaterial);
+        if (roofMesh) {
+            roofMesh.position.y = independentRoofElevation;
         }
         return;
     }
@@ -718,7 +568,7 @@ function syncSlidersToRoofValues() {
             s.value = String(independentRoofScaleOverride);
         }
     }
-    syncRoofSliderLabels(lastCompiledRoofFns.length ? computeRoofLayoutMetrics(lastCompiledRoofFns[0].fn) : null);
+    syncRoofSliderLabels(lastRoofEvaluatedData ? lastRoofEvaluatedData.metrics : null);
 }
 
 function bindStep6RoofUI() {
@@ -818,5 +668,287 @@ function bindStep6RoofUI() {
         }
     }, true);
 }
+
+/*  bindStep6RoofUI();  */
+
+
+// ============================================
+// INDEPENDENT ROOFS FOR ADDITIONAL FLOORS
+// ============================================
+
+const additionalFloorRoofs = new Map();
+
+async function updateAdditionalFloorRoof(
+    floorId,
+    expr,
+    materialType,
+    elevation
+) {
+    const id = String(floorId);
+    const trimmed = String(expr || '').trim();
+
+    let state = additionalFloorRoofs.get(id);
+
+    if (!state) {
+        state = {
+            mesh: null,
+            controller: null,
+            expression: '',
+            material: 'wood',
+            evaluatedData: null,
+            elevation: Number(elevation) || 0
+        };
+
+        additionalFloorRoofs.set(id, state);
+    }
+
+    if (state.controller) {
+        state.controller.abort();
+        state.controller = null;
+    }
+
+    state.elevation = Number(elevation) || 0;
+
+    if (!trimmed) {
+        disposeAdditionalFloorRoof(id);
+        return true;
+    }
+
+    const controller = new AbortController();
+    state.controller = controller;
+
+    const normalizeMat = getNormalizeMaterialRef();
+
+    const material = normalizeMat(
+        materialType,
+        state.material
+    );
+
+    const { spanLength, depthWidth, baseLength } =
+        getIndependentRoofDims();
+
+    try {
+        const response = await fetch(PYTHON_ROOF_API_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+                expr: trimmed,
+                baseLength,
+                spanLength,
+                depthWidth,
+                heightScaleOverride: independentRoofScaleOverride,
+                thicknessFactor: currentRoofThicknessFactor,
+                complexMode: roofComplexMode
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error(
+                `Server responded with status ${response.status}`
+            );
+        }
+
+        const data = await response.json();
+
+        if (controller.signal.aborted) return false;
+
+        if (data.error) {
+            console.warn(
+                `Floor ${Number(id) + 1} roof error:`,
+                data.error
+            );
+            return false;
+        }
+
+        const scene = getSceneRef();
+
+        if (!scene || !data.rawPoints) {
+            console.warn('Additional roof could not be rendered.');
+            return false;
+        }
+
+        // Remove only this floor's previous roof.
+        disposeAdditionalFloorRoof(id);
+
+        // Recreate the state after disposal.
+        state = {
+            mesh: null,
+            controller: null,
+            expression: trimmed,
+            material,
+            evaluatedData: data,
+            elevation: Number(elevation) || 0
+        };
+
+        additionalFloorRoofs.set(id, state);
+
+        const params = getMaterialParamsRef()(material);
+        const createTex = getProceduralTextureRef();
+        const layout = data.metrics;
+        const layers = data.layers || [];
+
+        let roofObject;
+
+        if (simultaneousRoofMode === 'layered' && layers.length > 1) {
+            const group = new THREE.Group();
+            group.name = `AdditionalFloorRoof-${id}`;
+
+            const sliceDepth = Math.max(
+                0.25,
+                layout.depthWidth / layers.length
+            );
+
+            layers.forEach((layer, index) => {
+                const geometry = buildRoofGeometryFromPoints(
+                    layer.points,
+                    {
+                        ...layout,
+                        depthWidth: sliceDepth
+                    }
+                );
+
+                const texture = createTex(
+                    material,
+                    0.35,
+                    0.35
+                );
+
+                const mat = new THREE.MeshStandardMaterial({
+                    ...(texture ? { map: texture } : {}),
+                    color: params.color,
+                    roughness: params.roughness,
+                    metalness: params.metalness,
+                    side: THREE.DoubleSide
+                });
+
+                const mesh = new THREE.Mesh(geometry, mat);
+
+                mesh.position.z =
+                    -layout.depthWidth / 2 +
+                    sliceDepth / 2 +
+                    index * sliceDepth;
+
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+
+                group.add(mesh);
+            });
+
+            roofObject = group;
+        } else {
+            const geometry = buildRoofGeometryFromPoints(
+                data.rawPoints,
+                layout
+            );
+
+            const texture = createTex(
+                material,
+                0.35,
+                0.35
+            );
+
+            const mat = new THREE.MeshStandardMaterial({
+                ...(texture ? { map: texture } : {}),
+                color: params.color,
+                roughness: params.roughness,
+                metalness: params.metalness,
+                side: THREE.DoubleSide
+            });
+
+            roofObject = new THREE.Mesh(geometry, mat);
+
+            roofObject.castShadow = true;
+            roofObject.receiveShadow = true;
+        }
+
+        roofObject.position.y = state.elevation;
+
+        roofObject.name = `AdditionalFloorRoof-${id}`;
+
+        scene.add(roofObject);
+
+        state.mesh = roofObject;
+        state.controller = null;
+
+        return true;
+
+    } catch (error) {
+        if (error.name === 'AbortError') {
+            return false;
+        }
+
+        console.error(
+            `Could not build roof for floor ${Number(id) + 1}:`,
+            error
+        );
+
+        return false;
+    }
+}
+
+
+// Remove one additional floor's roof.
+function disposeAdditionalFloorRoof(floorId) {
+    const id = String(floorId);
+    const state = additionalFloorRoofs.get(id);
+
+    if (!state) return;
+
+    if (state.controller) {
+        state.controller.abort();
+    }
+
+    if (state.mesh) {
+        const scene = getSceneRef();
+
+        if (scene) {
+            scene.remove(state.mesh);
+        }
+
+        state.mesh.traverse(child => {
+            if (!child.isMesh) return;
+
+            child.geometry?.dispose();
+
+            if (Array.isArray(child.material)) {
+                child.material.forEach(material => {
+                    material.map?.dispose();
+                    material.dispose();
+                });
+            } else if (child.material) {
+                child.material.map?.dispose();
+                child.material.dispose();
+            }
+        });
+    }
+
+    additionalFloorRoofs.delete(id);
+}
+
+
+// Public functions used by floor.js.
+window.updateAdditionalFloorRoof = updateAdditionalFloorRoof;
+
+window.setAdditionalFloorRoofElevation = function (
+    floorId,
+    elevation
+) {
+    const state = additionalFloorRoofs.get(String(floorId));
+
+    if (!state) return false;
+
+    state.elevation = Number(elevation) || 0;
+
+    if (state.mesh) {
+        state.mesh.position.y = state.elevation;
+    }
+
+    return true;
+};
+
+window.removeAdditionalFloorRoof = disposeAdditionalFloorRoof;
 
 bindStep6RoofUI();

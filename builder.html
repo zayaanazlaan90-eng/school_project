@@ -4,12 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Equation Craft — 3D Equation Workspace</title>
-    <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="landing.css">
-    <link rel="stylesheet" href="equation-sidebar.css">
+    <link rel="stylesheet" href="builder.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700;800&family=Oswald:wght@600;700&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest" defer></script>
     <script type="importmap">
     {
@@ -22,298 +20,314 @@
 </head>
 <body id="top">
 
-    <!-- Background Decorative Grid & Glows -->
-    <div class="bg-grid" aria-hidden="true"></div>
-    <div class="glow-orb orb-top-right" aria-hidden="true"></div>
-    <div class="glow-orb orb-center" aria-hidden="true"></div>
+    <div class="builder-shell">
 
-    <!-- Stationary Navigation Bar -->
-    <header class="navbar">
-        <a href="index.html" class="logo" aria-label="Equation Craft Home">
-            <span class="logo-icon" aria-hidden="true">
-                <i data-lucide="box"></i>
-            </span>
-            <span class="logo-text">Equation <span class="highlight">Craft</span></span>
-        </a>
+        <header class="navbar">
+            <a href="index.html" class="logo" aria-label="Equation Craft Home">
+                <span class="logo-icon" aria-hidden="true">
+                    <i data-lucide="box"></i>
+                </span>
+                <span class="logo-text">Equation <span class="highlight">Craft</span></span>
+            </a>
 
-        <a href="index.html" id="back-to-home-btn" class="btn-secondary">
-            <i data-lucide="arrow-left" aria-hidden="true"></i>
-            <span>Back to Home</span>
-        </a>
-    </header>
+            <a href="index.html" id="back-to-home-btn" class="btn-secondary">
+                <i data-lucide="arrow-left" aria-hidden="true"></i>
+                <span>BACK TO HOME</span>
+            </a>
+        </header>
 
-    <!-- Main Workspace Container -->
-    <main class="container">
-        <section class="plane-workspace workspace-split" aria-labelledby="plane-heading">
+        <main class="container">
+            <section class="plane-workspace workspace-split" aria-labelledby="plane-heading">
 
-            <!-- Hierarchical Step-by-Step Equation Sidebar -->
-            <aside class="equation-sidebar" aria-label="Hierarchical Build Steps">
+                <aside class="equation-sidebar" aria-label="Hierarchical Build Steps">
 
-                <!-- Hierarchy Breadcrumb / Step Tracker -->
-                <nav class="build-stepper" aria-label="Build Hierarchy">
-                    <button type="button" class="step-pill is-active" data-step-target="1">
-                        <span class="step-num">1</span>
-                        <span>Base</span>
-                    </button>
-                    <span class="step-arrow" aria-hidden="true">›</span>
-                    <button type="button" class="step-pill is-locked" data-step-target="2" disabled>
-                        <span class="step-num">2</span>
-                        <span>Front Wall</span>
-                    </button>
-                    <span class="step-arrow" aria-hidden="true">›</span>
-                    <button type="button" class="step-pill is-locked" data-step-target="3" disabled>
-                        <span class="step-num">3</span>
-                        <span>Back Wall</span>
-                    </button>
-                    <span class="step-arrow" aria-hidden="true">›</span>
-                    <button type="button" class="step-pill is-locked" data-step-target="4" disabled>
-                        <span class="step-num">4</span>
-                        <span>Left Wall</span>
-                    </button>
-                    <span class="step-arrow" aria-hidden="true">›</span>
-                    <button type="button" class="step-pill is-locked" data-step-target="5" disabled>
-                        <span class="step-num">5</span>
-                        <span>Right Wall</span>
-                    </button>
-                    <span class="step-arrow" aria-hidden="true">›</span>
-                    <button type="button" class="step-pill" data-step-target="6">
-                        <span class="step-num">6</span>
-                        <span>Roof</span>
-                    </button>
-                </nav>
+                    <nav class="build-stepper" aria-label="Build Hierarchy">
+                        <button type="button" class="step-pill is-active" data-step-target="1">
+                            <span class="step-num">1</span>
+                            <span>Base</span>
+                        </button>
+                        <span class="step-arrow" aria-hidden="true">›</span>
+                        <button type="button" class="step-pill" data-step-target="2">
+                            <span class="step-num">2</span>
+                            <span>Front Wall</span>
+                        </button>
+                        <span class="step-arrow" aria-hidden="true">›</span>
+                        <button type="button" class="step-pill" data-step-target="3">
+                            <span class="step-num">3</span>
+                            <span>Back Wall</span>
+                        </button>
+                        <span class="step-arrow" aria-hidden="true">›</span>
+                        <button type="button" class="step-pill" data-step-target="4">
+                            <span class="step-num">4</span>
+                            <span>Left Wall</span>
+                        </button>
+                        <span class="step-arrow" aria-hidden="true">›</span>
+                        <button type="button" class="step-pill" data-step-target="5">
+                            <span class="step-num">5</span>
+                            <span>Right Wall</span>
+                        </button>
+                        <span class="step-arrow" aria-hidden="true">›</span>
+                        <button type="button" class="step-pill" data-step-target="6">
+                            <span class="step-num">6</span>
+                            <span>Roof</span>
+                        </button>
+                    </nav>
 
-                <!-- STEP 1: BASE -->
-                <div id="step-panel-1" class="hierarchy-panel is-active">
-                    <div class="sidebar-header">
-                        <span class="step-badge">Step 1 of 6</span>
-                        <h2 id="plane-heading">Base Structure</h2>
-                    </div>
-
-                    <form id="equation-form" class="equation-form">
-                        <label for="equation-input" class="input-label">Equation for Base</label>
-                        <div class="input-group">
-                            <input
-                                type="text"
-                                id="equation-input"
-                                name="equation"
-                                placeholder="e.g. y = 2x + 5"
-                                autocomplete="off"
-                                required
-                            >
+                    <!-- STEP 1: BASE -->
+                    <div id="step-panel-1" class="hierarchy-panel is-active">
+                        <div class="sidebar-header">
+                            <span class="step-badge">Step 1 of 6</span>
+                            <h2 id="plane-heading">Base Structure</h2>
                         </div>
 
-                        <label for="base-material-select" class="input-label">Base Material</label>
-                        <div class="input-group">
-                            <select id="base-material-select" name="baseMaterial" class="wall-material-select">
-                                <option value="concrete" selected>Smooth Concrete</option>
-                                <option value="aggregate">Exposed Aggregate Concrete</option>
-                                <option value="brushed">Brushed Concrete</option>
-                                <option value="dark-concrete">Dark Slate Concrete</option>
-                                <option value="wood">Wood</option>
-                            </select>
+                        <form id="equation-form" class="equation-form">
+                            <label for="equation-input" class="input-label">Equation for Base</label>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="equation-input"
+                                    name="equation"
+                                    placeholder="e.g. y = 2x + 5"
+                                    autocomplete="off"
+                                    required
+                                >
+                            </div>
 
-                            <button type="submit" id="plot-equation-btn" class="btn-primary">
-                                <i data-lucide="play" aria-hidden="true"></i>
-                                <span>Plot Base &amp; Next</span>
-                            </button>
-                        </div>
-                    </form>
-                </div>
+                            <label for="base-material-select" class="input-label">Base Material</label>
+                            <div class="input-group">
+                                <select id="base-material-select" name="baseMaterial" class="wall-material-select">
+                                    <option value="concrete" selected>Smooth Concrete</option>
+                                    <option value="aggregate">Exposed Aggregate Concrete</option>
+                                    <option value="brushed">Brushed Concrete</option>
+                                    <option value="dark-concrete">Dark Slate Concrete</option>
+                                    <option value="wood">Wood</option>
+                                </select>
 
-                <!-- STEP 2: FRONT WALL -->
-                <div id="step-panel-2" class="hierarchy-panel" hidden>
-                    <div class="sidebar-header">
-                        <span class="step-badge">Step 2 of 6</span>
-                        <h2>Front Wall</h2>
-                    </div>
-
-                    <form id="front-wall-form" class="equation-form">
-                        <label for="front-wall-input" class="input-label">Equation for Front Wall</label>
-                        <div class="input-group">
-                            <input
-                                type="text"
-                                id="front-wall-input"
-                                name="frontWall"
-                                placeholder="e.g. z = 3 or y = 2x + 5"
-                                autocomplete="off"
-                                required
-                            >
-                        </div>
-
-                        <label for="front-wall-material-select" class="input-label">Front Wall Material</label>
-                        <div class="input-group">
-                            <select id="front-wall-material-select" name="frontWallMaterial" class="wall-material-select">
-                                <option value="glass" selected>Curtain Glass</option>
-                                <option value="normal-glass">Normal Glass</option>
-                                <option value="concrete">Smooth Concrete</option>
-                                <option value="aggregate">Exposed Aggregate Concrete</option>
-                                <option value="brushed">Brushed Concrete</option>
-                                <option value="dark-concrete">Dark Slate Concrete</option>
-                                <option value="wood">Wood</option>
-                            </select>
-
-                            <div class="step-actions">
-                                <button type="button" class="btn-step-back" data-step-target="1">Back</button>
-                                <button type="submit" id="build-front-wall-btn" class="btn-primary">
-                                    <i data-lucide="layers" aria-hidden="true"></i>
-                                    <span>Build &amp; Next</span>
+                                <button type="submit" id="plot-equation-btn" class="btn-primary">
+                                    <i data-lucide="play" aria-hidden="true"></i>
+                                    <span>Plot Base &amp; Next</span>
                                 </button>
                             </div>
-                        </div>
-                    </form>
-                </div>
-
-                <!-- STEP 3: BACK WALL -->
-                <div id="step-panel-3" class="hierarchy-panel" hidden>
-                    <div class="sidebar-header">
-                        <span class="step-badge">Step 3 of 6</span>
-                        <h2>Back Wall</h2>
+                        </form>
                     </div>
 
-                    <form id="back-wall-form" class="equation-form">
-                        <label for="back-wall-input" class="input-label">Equation for Back Wall</label>
-                        <div class="input-group">
-                            <input
-                                type="text"
-                                id="back-wall-input"
-                                name="backWall"
-                                placeholder="e.g. z = -3 or y = 2x + 8"
-                                autocomplete="off"
-                                required
-                            >
+                    <!-- STEP 2: FRONT WALL -->
+                    <div id="step-panel-2" class="hierarchy-panel" hidden>
+                        <div class="sidebar-header">
+                            <span class="step-badge">Step 2 of 6</span>
+                            <h2>Front Wall</h2>
                         </div>
 
-                        <label for="back-wall-material-select" class="input-label">Back Wall Material</label>
-                        <div class="input-group">
-                            <select id="back-wall-material-select" name="backWallMaterial" class="wall-material-select">
-                                <option value="glass" selected>Curtain Glass</option>
-                                <option value="normal-glass">Normal Glass</option>
-                                <option value="concrete">Smooth Concrete</option>
-                                <option value="aggregate">Exposed Aggregate Concrete</option>
-                                <option value="brushed">Brushed Concrete</option>
-                                <option value="dark-concrete">Dark Slate Concrete</option>
-                                <option value="wood">Wood</option>
-                            </select>
-
-                            <div class="step-actions">
-                                <button type="button" class="btn-step-back" data-step-target="2">Back</button>
-                                <button type="submit" id="build-back-wall-btn" class="btn-primary">
-                                    <i data-lucide="layers" aria-hidden="true"></i>
-                                    <span>Build &amp; Next</span>
-                                </button>
+                        <form id="front-wall-form" class="equation-form">
+                            <label for="front-wall-input" class="input-label">Equation for Front Wall</label>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="front-wall-input"
+                                    name="frontWall"
+                                    placeholder="e.g. z = 3 or y = 2x + 5"
+                                    autocomplete="off"
+                                    required
+                                >
                             </div>
-                        </div>
-                    </form>
-                </div>
 
-                <!-- STEP 4: LEFT WALL -->
-                <div id="step-panel-4" class="hierarchy-panel" hidden>
-                    <div class="sidebar-header">
-                        <span class="step-badge">Step 4 of 6</span>
-                        <h2>Left Wall</h2>
-                    </div>
+                            <label for="front-wall-material-select" class="input-label">Front Wall Material</label>
+                            <div class="input-group">
+                                <select
+                                    id="front-wall-material-select"
+                                    name="frontWallMaterial"
+                                    class="wall-material-select"
+                                    data-front-wall-material-select
+                                >
+                                    <option value="glass" selected>Curtain Glass</option>
+                                    <option value="normal-glass">Normal Glass</option>
+                                    <option value="concrete">Smooth Concrete</option>
+                                    <option value="aggregate">Exposed Aggregate Concrete</option>
+                                    <option value="brushed">Brushed Concrete</option>
+                                    <option value="dark-concrete">Dark Slate Concrete</option>
+                                    <option value="wood">Wood</option>
+                                </select>
 
-                    <form id="left-wall-form" class="equation-form">
-                        <label for="left-wall-input" class="input-label">Equation for Left Wall</label>
-                        <div class="input-group">
-                            <input
-                                type="text"
-                                id="left-wall-input"
-                                name="leftWall"
-                                placeholder="e.g. x = -5 or y = 2x + 4"
-                                autocomplete="off"
-                                required
-                            >
-                        </div>
-
-                        <label for="left-wall-material-select" class="input-label">Left Wall Material</label>
-                        <div class="input-group">
-                            <select id="left-wall-material-select" name="leftWallMaterial" class="wall-material-select">
-                                <option value="glass" selected>Curtain Glass</option>
-                                <option value="normal-glass">Normal Glass</option>
-                                <option value="concrete">Smooth Concrete</option>
-                                <option value="aggregate">Exposed Aggregate Concrete</option>
-                                <option value="brushed">Brushed Concrete</option>
-                                <option value="dark-concrete">Dark Slate Concrete</option>
-                                <option value="wood">Wood</option>
-                            </select>
-
-                            <div class="step-actions">
-                                <button type="button" class="btn-step-back" data-step-target="3">Back</button>
-                                <button type="submit" id="build-left-wall-btn" class="btn-primary">
-                                    <i data-lucide="layers" aria-hidden="true"></i>
-                                    <span>Build &amp; Next</span>
-                                </button>
+                                <div class="step-actions">
+                                    <button type="button" class="btn-step-back" data-step-target="1">Back</button>
+                                    <button type="submit" id="build-front-wall-btn" class="btn-primary">
+                                        <i data-lucide="layers" aria-hidden="true"></i>
+                                        <span>Build &amp; Next</span>
+                                    </button>
+                                </div>
                             </div>
-                        </div>
-                    </form>
-                </div>
-
-                <!-- STEP 5: RIGHT WALL -->
-                <div id="step-panel-5" class="hierarchy-panel" hidden>
-                    <div class="sidebar-header">
-                        <span class="step-badge">Step 5 of 6</span>
-                        <h2>Right Wall</h2>
+                        </form>
                     </div>
 
-                    <form id="right-wall-form" class="equation-form">
-                        <label for="right-wall-input" class="input-label">Equation for Right Wall</label>
-                        <div class="input-group">
-                            <input
-                                type="text"
-                                id="right-wall-input"
-                                name="rightWall"
-                                placeholder="e.g. x = 5 or y = 2x + 6"
-                                autocomplete="off"
-                                required
-                            >
+                    <!-- STEP 3: BACK WALL -->
+                    <div id="step-panel-3" class="hierarchy-panel" hidden>
+                        <div class="sidebar-header">
+                            <span class="step-badge">Step 3 of 6</span>
+                            <h2>Back Wall</h2>
                         </div>
 
-                        <label for="right-wall-material-select" class="input-label">Right Wall Material</label>
-                        <div class="input-group">
-                            <select id="right-wall-material-select" name="rightWallMaterial" class="wall-material-select">
-                                <option value="glass" selected>Curtain Glass</option>
-                                <option value="normal-glass">Normal Glass</option>
-                                <option value="concrete">Smooth Concrete</option>
-                                <option value="aggregate">Exposed Aggregate Concrete</option>
-                                <option value="brushed">Brushed Concrete</option>
-                                <option value="dark-concrete">Dark Slate Concrete</option>
-                                <option value="wood">Wood</option>
-                            </select>
-
-                            <div class="step-actions">
-                                <button type="button" class="btn-step-back" data-step-target="4">Back</button>
-                                <button type="submit" id="build-right-wall-btn" class="btn-primary">
-                                    <i data-lucide="check-circle" aria-hidden="true"></i>
-                                    <span>Build Right Wall</span>
-                                </button>
+                        <form id="back-wall-form" class="equation-form">
+                            <label for="back-wall-input" class="input-label">Equation for Back Wall</label>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="back-wall-input"
+                                    name="backWall"
+                                    placeholder="e.g. z = -3 or y = 2x + 8"
+                                    autocomplete="off"
+                                    required
+                                >
                             </div>
-                        </div>
-                    </form>
-                </div>
 
-                <!-- STEP 6: ROOF -->
-                <div id="step-panel-6" class="hierarchy-panel" hidden>
-                    <div class="sidebar-header">
-                        <span class="step-badge">Step 6 of 6</span>
-                        <h2>Roof</h2>
+                            <label for="back-wall-material-select" class="input-label">Back Wall Material</label>
+                            <div class="input-group">
+                                <select
+                                    id="back-wall-material-select"
+                                    name="backWallMaterial"
+                                    class="wall-material-select"
+                                    data-back-wall-material-select
+                                >
+                                    <option value="glass" selected>Curtain Glass</option>
+                                    <option value="normal-glass">Normal Glass</option>
+                                    <option value="concrete">Smooth Concrete</option>
+                                    <option value="aggregate">Exposed Aggregate Concrete</option>
+                                    <option value="brushed">Brushed Concrete</option>
+                                    <option value="dark-concrete">Dark Slate Concrete</option>
+                                    <option value="wood">Wood</option>
+                                </select>
+
+                                <div class="step-actions">
+                                    <button type="button" class="btn-step-back" data-step-target="2">Back</button>
+                                    <button type="submit" id="build-back-wall-btn" class="btn-primary">
+                                        <i data-lucide="layers" aria-hidden="true"></i>
+                                        <span>Build &amp; Next</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
                     </div>
 
-                    <form id="roof-form" class="equation-form">
-                        <label for="roof-input" class="input-label">Equation for Roof</label>
-                        <div class="input-group">
-                            <input
-                                type="text"
-                                id="roof-input"
-                                name="roof-equation"
-                                placeholder="e.g. y = -x^2 + 25 or y = 3 sin(x)"
-                                autocomplete="off"
-                            >
+                    <!-- STEP 4: LEFT WALL -->
+                    <div id="step-panel-4" class="hierarchy-panel" hidden>
+                        <div class="sidebar-header">
+                            <span class="step-badge">Step 4 of 6</span>
+                            <h2>Left Wall</h2>
                         </div>
 
-                        <label for="roof-material-select" class="input-label">Roof Material</label>
-                        <div class="input-group">
-                            <select id="roof-material-select" name="roof-material" class="wall-material-select">
+                        <form id="left-wall-form" class="equation-form">
+                            <label for="left-wall-input" class="input-label">Equation for Left Wall</label>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="left-wall-input"
+                                    name="leftWall"
+                                    placeholder="e.g. x = -5 or y = 2x + 4"
+                                    autocomplete="off"
+                                    required
+                                >
+                            </div>
+
+                            <label for="left-wall-material-select" class="input-label">Left Wall Material</label>
+                            <div class="input-group">
+                                <select
+                                    id="left-wall-material-select"
+                                    name="leftWallMaterial"
+                                    class="wall-material-select"
+                                    data-left-wall-material-select
+                                >
+                                    <option value="glass" selected>Curtain Glass</option>
+                                    <option value="normal-glass">Normal Glass</option>
+                                    <option value="concrete">Smooth Concrete</option>
+                                    <option value="aggregate">Exposed Aggregate Concrete</option>
+                                    <option value="brushed">Brushed Concrete</option>
+                                    <option value="dark-concrete">Dark Slate Concrete</option>
+                                    <option value="wood">Wood</option>
+                                </select>
+
+                                <div class="step-actions">
+                                    <button type="button" class="btn-step-back" data-step-target="3">Back</button>
+                                    <button type="submit" id="build-left-wall-btn" class="btn-primary">
+                                        <i data-lucide="layers" aria-hidden="true"></i>
+                                        <span>Build &amp; Next</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- STEP 5: RIGHT WALL -->
+                    <div id="step-panel-5" class="hierarchy-panel" hidden>
+                        <div class="sidebar-header">
+                            <span class="step-badge">Step 5 of 6</span>
+                            <h2>Right Wall</h2>
+                        </div>
+
+                        <form id="right-wall-form" class="equation-form">
+                            <label for="right-wall-input" class="input-label">Equation for Right Wall</label>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="right-wall-input"
+                                    name="rightWall"
+                                    placeholder="e.g. x = 5 or y = 2x + 6"
+                                    autocomplete="off"
+                                    required
+                                >
+                            </div>
+
+                            <label for="right-wall-material-select" class="input-label">Right Wall Material</label>
+                            <div class="input-group">
+                                <select
+                                    id="right-wall-material-select"
+                                    name="rightWallMaterial"
+                                    class="wall-material-select"
+                                    data-right-wall-material-select
+                                >
+                                    <option value="glass" selected>Curtain Glass</option>
+                                    <option value="normal-glass">Normal Glass</option>
+                                    <option value="concrete">Smooth Concrete</option>
+                                    <option value="aggregate">Exposed Aggregate Concrete</option>
+                                    <option value="brushed">Brushed Concrete</option>
+                                    <option value="dark-concrete">Dark Slate Concrete</option>
+                                    <option value="wood">Wood</option>
+                                </select>
+
+                                <div class="step-actions">
+                                    <button type="button" class="btn-step-back" data-step-target="4">Back</button>
+                                    <button type="submit" id="build-right-wall-btn" class="btn-primary">
+                                        <i data-lucide="arrow-right" aria-hidden="true"></i>
+                                        <span>Build &amp; Next</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- STEP 6: ROOF -->
+                    <div id="step-panel-6" class="hierarchy-panel" hidden>
+                        <div class="sidebar-header">
+                            <span class="step-badge">Step 6 of 6</span>
+                            <h2>Roof</h2>
+                        </div>
+
+                        <form id="roof-form" class="equation-form">
+                            <label for="roof-input" class="input-label">Equation for Roof</label>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="roof-input"
+                                    name="roof-equation"
+                                    placeholder="e.g. y = -x^2 + 25 or y = sin(x)"
+                                    autocomplete="off"
+                                >
+                            </div>
+
+                            <label for="roof-material-select" class="input-label">Roof Material</label>
+                            <select
+                                id="roof-material-select"
+                                name="roof-material"
+                                class="wall-material-select"
+                            >
                                 <option value="wood" selected>Timber Wood</option>
                                 <option value="concrete">Architectural Concrete</option>
                                 <option value="dark-concrete">Dark Slate Concrete</option>
@@ -322,40 +336,53 @@
                             </select>
 
                             <div class="step-actions">
-                                <button type="button" class="btn-step-back" data-step-back="5">Back</button>
-                                <button type="button" id="build-roof-btn" class="btn-primary">
+                                <button
+                                    type="button"
+                                    class="btn-step-back"
+                                    data-step-target="5"
+                                    data-step-back="5"
+                                >
+                                    Back
+                                </button>
+
+                                <button
+                                    type="button"
+                                    id="build-roof-btn"
+                                    class="btn-primary"
+                                >
                                     <i data-lucide="check-circle-2" aria-hidden="true"></i>
                                     <span>Build Roof</span>
                                 </button>
                             </div>
-                        </div>
-                    </form>
+                        </form>
+                    </div>
+
+                </aside>
+
+                <div class="plane-canvas-wrap">
+                    <canvas
+                        id="plane-canvas"
+                        aria-label="3D Architectural Coordinate Plane"
+                    ></canvas>
                 </div>
 
-            </aside>
+            </section>
+        </main>
 
-            <!-- Coordinate Plane Canvas -->
-            <div class="plane-canvas-wrap">
-                <canvas id="plane-canvas" aria-label="Blue checkered coordinate plane"></canvas>
-            </div>
+<script type="module" src="./sceneCore.js"></script>
+<script type="module" src="./base.js"></script>
+<script type="module" src="./wallsFrontBack.js"></script>
+<script type="module" src="./wallsLeftRight.js"></script>
+<script type="module" src="./roof.js"></script>
+<script type="module" src="./app.js"></script>
+        <script>
+            document.addEventListener("DOMContentLoaded", () => {
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            });
+        </script>
 
-        </section>
-    </main>
-
-    <script type="module" src="builder-3d.js"></script>
-    <script src="app.js" defer></script>
-    <script type="module" src="./sceneCore.js"></script>
-    <script type="module" src="./base.js"></script>
-    <script type="module" src="./wallsFrontBack.js"></script>
-    <script type="module" src="./wallsLeftRight.js"></script>
-    <script type="module" src="./script.js"></script>
-    <script>
-        document.addEventListener("DOMContentLoaded", () => {
-            if (window.lucide) {
-                window.lucide.createIcons();
-            }
-        });
-    </script>
-
+    </div>
 </body>
 </html>

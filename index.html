@@ -1,93 +1,208 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Equation Craft — From Algebra to Architecture</title>
+
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="landing.css">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700;800&family=Oswald:wght@600;700&display=swap" rel="stylesheet">
+
     <script src="https://unpkg.com/lucide@latest" defer></script>
+
+    <style>
+        .navbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+        }
+
+        .navbar-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 12px;
+            flex-shrink: 0;
+        }
+
+        .instructions-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+            text-decoration: none;
+            flex-shrink: 0;
+        }
+
+        @media (max-width: 600px) {
+            .navbar {
+                flex-wrap: wrap;
+            }
+
+            .navbar-actions {
+                gap: 8px;
+            }
+
+            .navbar-actions .btn-oval {
+                padding: 10px 15px;
+                font-size: 11px;
+            }
+        }
+
+        @media (max-width: 380px) {
+            .navbar-actions {
+                width: 100%;
+                justify-content: space-between;
+            }
+        }
+    </style>
 </head>
+
 <body id="top">
 
-    <!-- Background Decorative Grid & Glows -->
-    <div class="bg-grid" aria-hidden="true"></div>
-    <div class="glow-orb orb-top-right" aria-hidden="true"></div>
-    <div class="glow-orb orb-center" aria-hidden="true"></div>
+    <div class="poster-shell">
 
-    <!-- Navigation Bar -->
-    <header class="navbar">
-        <a href="index.html" class="logo" aria-label="Equation Craft Home">
-            <span class="logo-icon" aria-hidden="true">
-                <i data-lucide="box"></i>
-            </span>
-            <span class="logo-text">Equation <span class="highlight">Craft</span></span>
-        </a>
-    </header>
+        <!-- HEADER -->
+        <header class="navbar">
 
-    <!-- Main Content Container -->
-    <main class="container">
+            <a href="index.html" class="logo" aria-label="Equation Craft Home">
+                <span class="logo-icon" aria-hidden="true">
+                    <i data-lucide="box"></i>
+                </span>
 
-        <!-- Hero Section -->
-        <section class="hero" id="home" aria-labelledby="hero-heading">
-            <div class="hero-content">
-                <div class="hero-accent-line" aria-hidden="true"></div>
-                <div class="hero-text">
-                    <h1 id="hero-heading">From Algebra to<br><span class="highlight">Architecture.</span></h1>
-                    <p class="hero-lead">Turn mathematical expressions into stunning 3D structures.</p>
-                    <p class="hero-subdesc">Plot parabolas, curves, and spatial functions to generate clean architectural forms, structural arches, and interactive geometry in real time.</p>
+                <span class="logo-text">
+                    Equation <span class="highlight">Craft</span>
+                </span>
+            </a>
 
-                    <div class="hero-actions-columns">
-                        <div class="hero-action-col">
-                            <a href="builder.html" class="btn-primary btn-lg">
-                                <i data-lucide="play" class="fill-icon" aria-hidden="true"></i>
-                                <span>Start Building</span>
-                            </a>
-                            <div class="hero-sub-box">
-                                <span class="sub-box-title">Live Equation Builder</span>
-                                <span class="sub-box-text">Type formulas like <code>y = x² + 2x + 1</code></span>
-                            </div>
-                        </div>
+            <!-- HEADER BUTTONS -->
+            <div class="navbar-actions">
 
-                        <div class="hero-action-col">
-                            <div class="hero-sub-box">
-                                <span class="sub-box-title">Preset Arches &amp; Shells</span>
-                                <span class="sub-box-text">Inspect quadratic &amp; parametric models</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <a href="instruction.html"
+                   class="btn-oval instructions-btn">
+                    <span>INSTRUCTIONS</span>
+                </a>
+
+                <a href="builder.html" class="btn-oval">
+                    <span>START BUILDING</span>
+                </a>
+
             </div>
 
-            <!-- Hero Visual -->
-            <figure class="hero-visual">
-                <span class="floating-equation" aria-hidden="true">y = x²</span>
-                <img
-                    src="https://images.unsplash.com/photo-1518005020951-eccb494ad742?auto=format&amp;fit=crop&amp;w=1600&amp;q=90"
-                    alt="Curved modern architectural facade illustrating parabolic geometry"
-                    class="hero-building-img"
-                >
-            </figure>
-        </section>
+        </header>
 
-    </main>
+        <!-- MAIN CONTENT -->
+        <main class="container">
 
-    <!-- Footer -->
-    <footer class="footer" id="footer">
-        <div class="footer-content">
-            <i data-lucide="infinity" class="highlight" aria-hidden="true"></i>
-            <span>Explore</span>
-            <span class="dot" aria-hidden="true">•</span>
-            <span>Calculate</span>
-            <span class="dot" aria-hidden="true">•</span>
-            <span>Build</span>
-        </div>
-    </footer>
+            <section class="hero" id="home" aria-labelledby="hero-heading">
 
+                <!-- LEFT COLUMN -->
+                <div class="hero-left">
+
+                    <div class="editorial-headline-block">
+
+                        <h1 id="hero-heading" class="stencil-title">
+                            FROM ALGEBRA
+                        </h1>
+
+                        <h2 class="condensed-subtitle">
+                            TO <span class="highlight">ARCHITECTURE.</span>
+                        </h2>
+
+                    </div>
+
+                    <p class="hero-subdesc">
+                        Turn mathematical expressions into stunning 3D structures.
+                        Plot parabolas, curves, and spatial functions to generate
+                        clean architectural forms and interactive geometry in real time.
+                    </p>
+
+                    <!-- FEATURE BOXES -->
+                    <div class="hero-actions-columns" id="specs">
+
+                        <div class="hero-sub-box">
+                            <span class="sub-box-title">
+                                Live Equation Builder
+                            </span>
+
+                            <span class="sub-box-text">
+                                Type formulas like
+                                <code>y = x² + 2x + 1</code>
+                            </span>
+                        </div>
+
+                        <div class="hero-sub-box">
+                            <span class="sub-box-title">
+                                Preset Arches &amp; Shells
+                            </span>
+
+                            <span class="sub-box-text">
+                                Inspect quadratic &amp; parametric models
+                            </span>
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <!-- RIGHT COLUMN -->
+                <div class="hero-right">
+
+                    <figure class="hero-visual">
+
+                        <span class="floating-equation" aria-hidden="true">
+                            y = sin(x)
+                        </span>
+
+                        <img
+                            src="Gemini_Generated_Image_856892b7dd903c0f.jpeg"
+                            alt="3D architectural structure featuring a sinusoidal curved wooden roof and glass facade"
+                            class="hero-building-img"
+                        >
+
+                    </figure>
+
+                </div>
+
+            </section>
+
+        </main>
+
+        <!-- FOOTER -->
+        <footer class="footer" id="footer">
+
+            <div class="footer-content">
+
+                <i data-lucide="infinity"
+                   class="highlight"
+                   aria-hidden="true"></i>
+
+                <span>EXPLORE</span>
+                <span class="dot" aria-hidden="true">•</span>
+                <span>CALCULATE</span>
+                <span class="dot" aria-hidden="true">•</span>
+                <span>BUILD</span>
+
+            </div>
+
+        </footer>
+
+    </div>
+
+    <!-- JAVASCRIPT -->
     <script src="app.js" defer></script>
+
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             if (window.lucide) {
@@ -95,5 +210,6 @@
             }
         });
     </script>
+
 </body>
 </html>

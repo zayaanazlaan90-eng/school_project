@@ -1,39 +1,173 @@
+/* =========================================================
+   Equation Craft — Responsive Scaling for Editorial Poster
+   ========================================================= */
+
 /* Scale rem-based UI elements proportionally on wide screens (1440px+) */
 @media (min-width: 1440px) {
     html {
-        font-size: clamp(16px, 1.05vw, 24px);
+        font-size: clamp(16px, 1.05vw, 22px);
     }
 
-    .container {
-        max-width: min(92vw, 1760px);
+    .poster-shell {
+        max-width: min(94vw, 1720px);
+        max-height: min(92vh, 960px);
     }
 }
 
-/* Keep the hero balanced and responsive across screen sizes */
+/* Keep the poster hero balanced across desktop screens without forcing scroll */
 .hero {
     display: grid;
-    grid-template-columns: 0.95fr 1.35fr;
+    grid-template-columns: 0.95fr 1.15fr;
     align-items: center;
-    gap: clamp(1.75rem, 3vw, 3.5rem);
-    padding: clamp(2rem, 3.5vw, 3.5rem) 0 clamp(1.5rem, 2.5vw, 2.5rem);
-    min-height: calc(100vh - 140px);
+    gap: clamp(1.5rem, 2.8vw, 3.25rem);
 }
 
+/* Preserve normal full-size 16:10 landscape proportions of your 3D render */
 .hero-visual {
-    height: clamp(320px, 34vw, 560px);
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
 }
 
-/* Stack cleanly on smaller screens */
-@media (max-width: 900px) {
+/* ================= TABLET BREAKPOINT (<= 1024px) ================= */
+@media (max-width: 1024px) {
+    html,
+    body {
+        height: auto;
+        min-height: 100vh;
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
+
+    body {
+        padding: 16px;
+        align-items: flex-start;
+    }
+
+    .poster-shell {
+        height: auto;
+        max-height: none;
+        padding: 20px 28px;
+    }
+
     .hero {
         grid-template-columns: 1fr;
-        min-height: auto;
-        padding: 1.75rem 0;
         gap: 1.75rem;
+    }
+
+    .hero-subdesc,
+    .hero-actions-columns {
+        max-width: 100%;
     }
 
     .hero-visual {
         justify-self: stretch;
-        height: clamp(240px, 48vw, 360px);
+    }
+}
+
+/* ================= MOBILE BREAKPOINT (<= 768px) ================= */
+@media (max-width: 768px) {
+    body {
+        padding: 10px;
+    }
+
+    .poster-shell {
+        padding: 16px 18px;
+        border-width: 1.5px;
+    }
+
+    .navbar {
+        padding-bottom: 12px;
+        gap: 10px;
+    }
+
+    .logo {
+        font-size: 1.12rem;
+        gap: 8px;
+    }
+
+    .logo-icon {
+        width: 30px;
+        height: 30px;
+    }
+
+    .btn-oval {
+        padding: 8px 18px;
+        font-size: 0.8rem;
+        letter-spacing: 0.6px;
+        white-space: nowrap;
+    }
+
+    .container {
+        padding: 14px 0 8px;
+    }
+
+    .stencil-title {
+        font-size: clamp(2.4rem, 11vw, 3.3rem);
+        letter-spacing: 1.5px;
+    }
+
+    .stencil-title::after {
+        height: 3px;
+    }
+
+    .condensed-subtitle {
+        font-size: clamp(1.55rem, 7.2vw, 2.2rem);
+    }
+
+    .hero-subdesc {
+        font-size: 0.86rem;
+        margin-bottom: 18px;
+    }
+
+    /* Stack the two feature boxes vertically on mobile */
+    .hero-actions-columns {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .hero-sub-box {
+        padding: 12px 14px;
+    }
+
+    .floating-equation {
+        top: 10px;
+        left: 14px;
+        font-size: 1.25rem;
+    }
+
+    .footer {
+        padding-top: 12px;
+        justify-content: center;
+    }
+
+    .footer-content {
+        font-size: 0.72rem;
+        gap: 8px;
+    }
+}
+
+/* ================= SMALL PHONES (<= 480px) ================= */
+@media (max-width: 480px) {
+    body {
+        padding: 8px;
+    }
+
+    .poster-shell {
+        padding: 14px;
+    }
+
+    .navbar {
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+
+    .btn-oval {
+        padding: 7px 14px;
+        font-size: 0.75rem;
+    }
+
+    .hero-visual {
+        border-radius: 10px;
     }
 }

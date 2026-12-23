@@ -25,6 +25,7 @@
 .equation-sidebar {
     width: clamp(360px, 28vw, 440px);
     height: fit-content;
+    overflow: hidden;
     flex-shrink: 0;
     background: rgba(10, 17, 28, 0.92);
     backdrop-filter: blur(16px);
@@ -305,6 +306,11 @@
     width: 100%;
     height: 100%;
     display: block;
+}
+
+/* Hide extra storeys / additional floors block if still present in HTML */
+.equation-sidebar > div:last-child:not(.build-stepper):not(.hierarchy-panel) {
+    display: none !important;
 }
 
 @media (max-width: 768px) {

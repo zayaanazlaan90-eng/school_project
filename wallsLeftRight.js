@@ -3,6 +3,7 @@ import {
     scene,
     WALL_GLASS_TYPES,
     archState,
+    getEffectiveWallMetrics,
     registerArchitectureHooks,
     goToBuildStep,
     normalizeWallMaterial,
@@ -47,6 +48,7 @@ function getLeftRightWallControls(which) {
     const config = {
         left: {
             panelId: 'step-panel-4',
+            formId: 'left-wall-form',
             inputId: 'left-wall-input',
             btnId: 'build-left-wall-btn',
             altBtnId: 'left-wall-btn',
@@ -54,15 +56,17 @@ function getLeftRightWallControls(which) {
         },
         right: {
             panelId: 'step-panel-5',
+            formId: 'right-wall-form',
             inputId: 'right-wall-input',
             btnId: 'build-right-wall-btn',
             altBtnId: 'right-wall-btn',
             matAttr: '[data-right-wall-material]'
         }
     }[which];
-    if (!config) return { inputEl: null, btnEl: null };
+    if (!config) return { formEl: null, inputEl: null, btnEl: null };
 
     const panel = document.getElementById(config.panelId);
+    const formEl = document.getElementById(config.formId) || panel?.querySelector('form') || null;
     const inputEl =
         document.getElementById(config.inputId) ||
         panel?.querySelector('input[type="text"], input:not([type="number"]):not([type="hidden"])') ||
@@ -75,10 +79,10 @@ function getLeftRightWallControls(which) {
         panel?.querySelector(`button[type="submit"], button:not(${config.matAttr}):not(.btn-step-back)`) ||
         null;
 
-    return { inputEl, btnEl };
+    return { formEl, inputEl, btnEl };
 }
 
-function normalizeMathBody(rawBody, allowedVars = ['x', 'z']) {
+function normalizeMathBody(rawBody, allowedVars = ['z']) {
     if (!rawBody || typeof rawBody !== 'string') return null;
 
     let expr = rawBody
@@ -109,7 +113,6 @@ function normalizeMathBody(rawBody, allowedVars = ['x', 'z']) {
         .replace(/(?<!Math\.|[a-zA-Z0-9_])e(?![a-zA-Z0-9_])/g, 'Math.E');
 
     try {
-        // eslint-disable-next-line no-new-func
         const testFn = new Function(...allowedVars, `return (${expr});`);
         testFn(...allowedVars.map(() => 1));
         return expr;
@@ -126,20 +129,28 @@ function parseLeftRightEquation(rawInput, defaultX) {
     const lhs = eqMatch ? eqMatch[1].replace(/\s+/g, '').toLowerCase() : 'y';
     const rhs = eqMatch ? eqMatch[2].trim() : trimmed;
 
-    // Case 1: x = ...
-    if (lhs === 'x' || lhs === 'x(z)' || lhs === 'x(y)') {
-        const usesY = lhs === 'x(y)' || (/\by\b/i.test(rhs) && !/\b[xz]\b/i.test(rhs));
+    // Detect whether the right-hand side uses x or z (default to z for left/right walls)
+    const hasX = /\bx\b/i.test(rhs);
+    const hasZ = /\bz\b/i.test(rhs);
+    const hasY = /\by\b/i.test(rhs);
+    const primaryVar = hasX && !hasZ ? 'x' : 'z';
+
+    // x = ... OR z = ... (handles distance plane, floorCurve, and profileY)
+    if (
+        lhs === 'x' || lhs === 'x(z)' || lhs === 'x(y)' ||
+        lhs === 'z' || lhs === 'z(x)' || lhs === 'z(y)'
+    ) {
+        const usesY = lhs === 'x(y)' || lhs === 'z(y)' || (hasY && !hasZ && !hasX);
         if (usesY) {
             const jsExpr = normalizeMathBody(rhs, ['y']);
             return jsExpr ? { mode: 'profileY', jsExpr } : null;
         }
 
-        const jsExpr = normalizeMathBody(rhs, ['x', 'z']);
+        const jsExpr = normalizeMathBody(rhs, [primaryVar]);
         if (!jsExpr) return null;
 
-        if (!/\b[xz]\b/i.test(rhs)) {
+        if (!hasZ && !hasX) {
             try {
-                // eslint-disable-next-line no-new-func
                 const val = Number(new Function(`return (${jsExpr});`)());
                 if (Number.isFinite(val)) {
                     return { mode: 'plane', coordValue: val };
@@ -148,28 +159,36 @@ function parseLeftRightEquation(rawInput, defaultX) {
                 // fall through to floorCurve
             }
         }
-        return { mode: 'floorCurve', jsExpr };
+        return { mode: 'floorCurve', jsExpr, varName: primaryVar };
     }
 
-    // Case 2: y = f(x), y = f(z), f(x) = ..., or bare expression
-    if (lhs === 'y' || lhs === 'y(x)' || lhs === 'y(z)' || lhs === 'f(x)' || !eqMatch) {
-        const jsExpr = normalizeMathBody(rhs, ['x', 'z']);
+    // y = f(z) OR y = f(x) OR raw expression without '='
+    if (
+        lhs === 'y' || lhs === 'y(z)' || lhs === 'f(z)' ||
+        lhs === 'y(x)' || lhs === 'f(x)' || !eqMatch
+    ) {
+        const jsExpr = normalizeMathBody(rhs, [primaryVar]);
         if (jsExpr) {
-            return { mode: 'heightCurve', jsExpr };
+            return { mode: 'heightCurve', jsExpr, varName: primaryVar };
         }
     }
 
+    // Fallback to sceneCore parser (which may output expressions using x or z)
     const coreParsed = prepareWallExpression(trimmed, defaultX);
     if (coreParsed) {
         if (coreParsed.mode === 'plane') return coreParsed;
-        const jsExpr = normalizeMathBody(coreParsed.jsExpr, ['x', 'z']);
-        if (jsExpr) return { ...coreParsed, mode: 'heightCurve', jsExpr };
+        const fallbackVar = /\bx\b/i.test(coreParsed.jsExpr) && !/\bz\b/i.test(coreParsed.jsExpr) ? 'x' : 'z';
+        const jsExpr = normalizeMathBody(coreParsed.jsExpr, [fallbackVar]);
+        if (jsExpr) {
+            return { ...coreParsed, mode: 'heightCurve', jsExpr, varName: fallbackVar };
+        }
     }
 
     return null;
 }
 
-function buildExtrudedFloorCurveMesh(pointsXZ, wallHeight, thickness, wallMat) {
+function buildExtrudedFloorCurveMesh(pointsXZ, signedWallHeight, thickness, wallMat) {
+    const absHeight = Math.max(0.25, Math.abs(signedWallHeight));
     const halfThick = thickness / 2;
     const leftSide = [];
     const rightSide = [];
@@ -204,13 +223,16 @@ function buildExtrudedFloorCurveMesh(pointsXZ, wallHeight, thickness, wallMat) {
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, {
-        depth: wallHeight,
+        depth: absHeight,
         bevelEnabled: false,
         steps: 1,
         curveSegments: 1
     });
 
     geo.rotateX(-Math.PI / 2);
+    if (signedWallHeight < 0) {
+        geo.translate(0, -absHeight, 0);
+    }
     geo.computeVertexNormals();
 
     const mesh = new THREE.Mesh(geo, wallMat);
@@ -231,59 +253,66 @@ export function clearLeftRightWall(which) {
 }
 
 export function buildLeftRightWallMesh(parsed, defaultX, wallMaterialType, isLeft) {
+    const which = isLeft ? 'left' : 'right';
     const {
-        depthWidth = 4,
-        halfSpan = 2,
-        baseLength = depthWidth
-    } = archState.activeBaseMetrics || {};
+        spanLength,
+        halfSpan,
+        depthWidth,
+        halfDepth,
+        absLen,
+        lenSign,
+        breadthSign,
+        verticalSign,
+        absVerticalScale
+    } = getEffectiveWallMetrics(which);
 
     const wallMat = createWallMaterial(wallMaterialType, isLeft);
     const thickness = WALL_GLASS_TYPES.has(normalizeWallMaterial(wallMaterialType)) ? 0.06 : 0.14;
-    const halfDepth = Math.max(0.25, depthWidth / 2);
-    const heightFactor = Number(archState.currentWallHeightFactor) || 1.0;
 
-    // Full room height in world units (independent of base auto-scale)
-    const wallHeight = Math.max(0.5, DEFAULT_WALL_HEIGHT * heightFactor);
-    const effectiveSpan = baseLength > 0 ? baseLength : depthWidth;
+    const absWallHeight = Math.max(0.4, DEFAULT_WALL_HEIGHT * absVerticalScale);
+    const signedWallHeight = verticalSign * absWallHeight;
+    const effectiveDefaultX = (isLeft ? -halfDepth : halfDepth) * breadthSign;
+    const zScale = depthWidth / 4.5;
+    const varName = parsed.varName || 'z';
 
-    // 1. Flat vertical plane (e.g. x = -3 or x = 3)
+    // 1. Flat vertical plane — Breadth/Z (b) changes the red/blue distance
     if (parsed.mode === 'plane') {
-        const rawCoord = parsed.coordValue ?? parsed.xValue ?? parsed.zValue ?? defaultX;
-        const clampedX = Math.min(halfSpan, Math.max(-halfSpan, rawCoord));
-        const geo = new THREE.BoxGeometry(thickness, wallHeight, depthWidth);
-        geo.translate(clampedX, wallHeight / 2, 0);
+        const baseCoord = parsed.coordValue ?? parsed.xValue ?? parsed.zValue ?? (isLeft ? -2.25 : 2.25);
+        const scaledX = Math.min(24, Math.max(-24, baseCoord * zScale * breadthSign));
+        const geo = new THREE.BoxGeometry(thickness, absWallHeight, spanLength);
+        geo.translate(scaledX, signedWallHeight / 2, 0);
         const mesh = new THREE.Mesh(geo, wallMat);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         return mesh;
     }
 
-    // 2. Floor-path curve in XZ plane (e.g. x = 0.25abs(z) - 3.5)
+    // 2. Floor-path curve in XZ plane — accepts either z or x as the input variable
     if (parsed.mode === 'floorCurve') {
-        // eslint-disable-next-line no-new-func
-        const fn = new Function('x', 'z', `return (${parsed.jsExpr});`);
+        const fn = new Function(varName, `return (${parsed.jsExpr});`);
         const steps = 240;
         const pointsXZ = [];
 
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
-            const z3D = -halfDepth + t * depthWidth;
-            const paramMath = -effectiveSpan / 2 + t * effectiveSpan;
+            const z3D = -halfSpan + t * spanLength;
+            const axisMath = (-absLen / 2 + t * absLen) * lenSign;
 
-            let xMath = Number(fn(paramMath, paramMath));
-            if (!Number.isFinite(xMath) || Number.isNaN(xMath)) {
-                xMath = defaultX;
+            let distX = safeEvalY(fn, axisMath);
+            if (!Number.isFinite(distX) || Number.isNaN(distX)) {
+                distX = effectiveDefaultX;
+            } else {
+                distX *= zScale * breadthSign;
             }
-            const clampedX = Math.min(halfSpan, Math.max(-halfSpan, xMath));
+            const clampedX = Math.min(24, Math.max(-24, distX));
             pointsXZ.push({ x: clampedX, z: z3D });
         }
 
-        return buildExtrudedFloorCurveMesh(pointsXZ, wallHeight, thickness, wallMat);
+        return buildExtrudedFloorCurveMesh(pointsXZ, signedWallHeight, thickness, wallMat);
     }
 
-    // 3. Sloped/curved profile along Y (e.g. x = 0.2y - 3)
+    // 3. Sloped/curved profile along Y
     if (parsed.mode === 'profileY') {
-        // eslint-disable-next-line no-new-func
         const fn = new Function('y', `return (${parsed.jsExpr});`);
         const steps = 120;
         const leftPts = [];
@@ -291,10 +320,14 @@ export function buildLeftRightWallMesh(parsed, defaultX, wallMaterialType, isLef
 
         for (let i = 0; i <= steps; i++) {
             const t = i / steps;
-            const y3D = t * wallHeight;
-            let xMath = Number(fn(y3D));
-            if (!Number.isFinite(xMath) || Number.isNaN(xMath)) xMath = defaultX;
-            const clampedX = Math.min(halfSpan, Math.max(-halfSpan, xMath));
+            const y3D = t * signedWallHeight;
+            let distX = Number(fn(y3D));
+            if (!Number.isFinite(distX) || Number.isNaN(distX)) {
+                distX = effectiveDefaultX;
+            } else {
+                distX *= zScale * breadthSign;
+            }
+            const clampedX = Math.min(24, Math.max(-24, distX));
             leftPts.push(new THREE.Vector2(clampedX - thickness / 2, y3D));
             rightPts.push(new THREE.Vector2(clampedX + thickness / 2, y3D));
         }
@@ -306,12 +339,12 @@ export function buildLeftRightWallMesh(parsed, defaultX, wallMaterialType, isLef
         shape.closePath();
 
         const geo = new THREE.ExtrudeGeometry(shape, {
-            depth: depthWidth,
+            depth: spanLength,
             bevelEnabled: false,
             steps: 1,
             curveSegments: 1
         });
-        geo.translate(0, 0, -halfDepth);
+        geo.translate(0, 0, -halfSpan);
         geo.computeVertexNormals();
 
         const mesh = new THREE.Mesh(geo, wallMat);
@@ -320,34 +353,30 @@ export function buildLeftRightWallMesh(parsed, defaultX, wallMaterialType, isLef
         return mesh;
     }
 
-    // 4. Height Curve: y = f(x) or y = f(z) extruded vertically from y = 0 up to y_wall * heightFactor
-    // (Does NOT multiply by base auto-scale scaleY so walls keep full room height)
-    // eslint-disable-next-line no-new-func
-    const fn = new Function('x', 'z', `return (${parsed.jsExpr});`);
+    // 4. Height Curve: y = f(z) or y = f(x)
+    const fn = new Function(varName, `return (${parsed.jsExpr});`);
     const shape = new THREE.Shape();
-    shape.moveTo(-halfDepth, 0);
+    shape.moveTo(-halfSpan, 0);
 
     const steps = 240;
     for (let i = 0; i <= steps; i++) {
         const t = i / steps;
-        const shapeX = -halfDepth + t * depthWidth;
-        const paramMath = (effectiveSpan / 2) - t * effectiveSpan;
+        const shapeX = -halfSpan + t * spanLength;
+        const axisMath = (-absLen / 2 + t * absLen) * lenSign;
 
-        let evaluated = Number(fn(paramMath, paramMath));
-        if (!Number.isFinite(evaluated) || Number.isNaN(evaluated)) {
-            evaluated = safeEvalY((v) => fn(v, v), paramMath);
-        }
+        let evaluated = safeEvalY(fn, axisMath);
         if (!Number.isFinite(evaluated) || Number.isNaN(evaluated)) {
             evaluated = DEFAULT_WALL_HEIGHT;
         }
 
-        const clampedY = Math.min(20, Math.max(0, evaluated));
-        const yVal = Math.max(0.25, clampedY * heightFactor);
+        const clampedY = Math.min(20, Math.max(-20, evaluated));
+        const signedY = clampedY * absVerticalScale * verticalSign;
+        const yVal = Math.abs(signedY) < 0.25 ? (verticalSign * 0.25) : signedY;
 
         shape.lineTo(shapeX, yVal);
     }
 
-    shape.lineTo(halfDepth, 0);
+    shape.lineTo(halfSpan, 0);
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, {
@@ -358,7 +387,7 @@ export function buildLeftRightWallMesh(parsed, defaultX, wallMaterialType, isLef
     });
 
     geo.rotateY(Math.PI / 2);
-    const wallX = isLeft ? (-halfSpan + thickness / 2) : (halfSpan - thickness / 2);
+    const wallX = (isLeft ? (-halfDepth + thickness / 2) : (halfDepth - thickness / 2)) * breadthSign;
     geo.translate(wallX, 0, 0);
     geo.computeVertexNormals();
 
@@ -372,21 +401,27 @@ function applyLeftRightWallInternal(which, expr, materialType, showErrors = true
     const map = {
         left: {
             isLeft: true,
-            getDefault: () => -archState.activeBaseMetrics.halfSpan,
+            getDefault: () => {
+                const { halfDepth, breadthSign } = getEffectiveWallMetrics('left');
+                return -halfDepth * breadthSign;
+            },
             setExpr: (v) => { archState.lastLeftWallExpr = v; },
             setMat: (m) => { archState.currentLeftWallMaterial = m; },
             getMat: () => archState.currentLeftWallMaterial,
             setMesh: (m) => { archState.leftWallMesh = m; },
-            msg: 'Enter a valid equation (e.g. y = 4x + 5, x = 0.25abs(z) - 3.5, or x = -3).'
+            msg: 'Enter a valid equation in z or x (e.g. y = 4z + 5, y = 4x + 5, x = 0.25abs(z) - 3.5, or x = -2).'
         },
         right: {
             isLeft: false,
-            getDefault: () => archState.activeBaseMetrics.halfSpan,
+            getDefault: () => {
+                const { halfDepth, breadthSign } = getEffectiveWallMetrics('right');
+                return halfDepth * breadthSign;
+            },
             setExpr: (v) => { archState.lastRightWallExpr = v; },
             setMat: (m) => { archState.currentRightWallMaterial = m; },
             getMat: () => archState.currentRightWallMaterial,
             setMesh: (m) => { archState.rightWallMesh = m; },
-            msg: 'Enter a valid equation (e.g. y = 4x + 5, x = 0.25abs(z) - 3.5, or x = 3).'
+            msg: 'Enter a valid equation in z or x (e.g. y = 4z + 5, y = 4x + 5, x = 0.25abs(z) - 3.5, or x = 2).'
         }
     }[which];
 
@@ -412,38 +447,45 @@ function applyLeftRightWallInternal(which, expr, materialType, showErrors = true
 
     map.setExpr(trimmed);
     clearLeftRightWall(which);
-    if (archState.baseMesh) {
-        const mesh = buildLeftRightWallMesh(parsed, map.getDefault(), map.getMat(), map.isLeft);
-        map.setMesh(mesh);
-        scene.add(mesh);
-    }
+    const mesh = buildLeftRightWallMesh(parsed, map.getDefault(), map.getMat(), map.isLeft);
+    map.setMesh(mesh);
+    scene.add(mesh);
     return true;
 }
 
+function getLatestLeftRightExpr(which) {
+    const saved = which === 'left' ? archState.lastLeftWallExpr : archState.lastRightWallExpr;
+    if (saved) return saved;
+    const { inputEl } = getLeftRightWallControls(which);
+    return inputEl?.value ? String(inputEl.value).trim() : null;
+}
+
+export function refreshSingleLeftRightWall(which) {
+    const expr = getLatestLeftRightExpr(which);
+    if (!expr) return;
+    const mat = which === 'left' ? archState.currentLeftWallMaterial : archState.currentRightWallMaterial;
+    applyLeftRightWallInternal(which, expr, mat, false);
+}
+
 export function refreshLeftRightWalls() {
-    if (!archState.baseMesh) return;
-
-    if (archState.lastLeftWallExpr) {
-        applyLeftRightWallInternal('left', archState.lastLeftWallExpr, archState.currentLeftWallMaterial, false);
-    }
-
-    if (archState.lastRightWallExpr) {
-        applyLeftRightWallInternal('right', archState.lastRightWallExpr, archState.currentRightWallMaterial, false);
-    }
+    refreshSingleLeftRightWall('left');
+    refreshSingleLeftRightWall('right');
 }
 
 window.setLeftWallMaterial = function (materialType) {
     archState.currentLeftWallMaterial = normalizeWallMaterial(materialType, archState.currentLeftWallMaterial);
-    if (archState.lastLeftWallExpr) {
-        return window.updateLeftWall(archState.lastLeftWallExpr, archState.currentLeftWallMaterial);
+    const expr = getLatestLeftRightExpr('left');
+    if (expr) {
+        return window.updateLeftWall(expr, archState.currentLeftWallMaterial);
     }
     return true;
 };
 
 window.setRightWallMaterial = function (materialType) {
     archState.currentRightWallMaterial = normalizeWallMaterial(materialType, archState.currentRightWallMaterial);
-    if (archState.lastRightWallExpr) {
-        return window.updateRightWall(archState.lastRightWallExpr, archState.currentRightWallMaterial);
+    const expr = getLatestLeftRightExpr('right');
+    if (expr) {
+        return window.updateRightWall(expr, archState.currentRightWallMaterial);
     }
     return true;
 };
@@ -453,9 +495,8 @@ window.updateRightWall = (expr, materialType) => applyLeftRightWallInternal('rig
 
 registerArchitectureHooks({
     refreshLeftRightWalls,
-    clearWall: (which) => {
-        if (which === 'left' || which === 'right') clearLeftRightWall(which);
-    }
+    refreshSingleLeftRightWall,
+    clearLeftRightWall
 });
 
 function bindLeftRightWallControls() {
@@ -474,13 +515,23 @@ function bindLeftRightWallControls() {
     }
 
     const wireLeftRightWall = (which, nextStep) => {
-        const { inputEl: wallInput, btnEl: wallBtn } = getLeftRightWallControls(which);
+        const { formEl, inputEl: wallInput, btnEl: wallBtn } = getLeftRightWallControls(which);
         if (!wallInput) return;
 
         let debounceTimer = null;
         const getMat = () => {
             const sel = getLeftRightMaterialSelectEl(which);
             return sel && sel.value ? normalizeWallMaterial(sel.value) : null;
+        };
+
+        const commitAndAdvance = (e) => {
+            e.preventDefault();
+            clearTimeout(debounceTimer);
+            const ok = applyLeftRightWallInternal(which, wallInput.value, getMat(), true);
+            if (ok && nextStep) {
+                archState.highestUnlockedStep = Math.max(archState.highestUnlockedStep, nextStep);
+                goToBuildStep(nextStep);
+            }
         };
 
         wallInput.addEventListener('input', () => {
@@ -492,31 +543,21 @@ function bindLeftRightWallControls() {
 
         wallInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
-                e.preventDefault();
-                clearTimeout(debounceTimer);
-                const ok = applyLeftRightWallInternal(which, wallInput.value, getMat(), true);
-                if (ok && nextStep) {
-                    archState.highestUnlockedStep = Math.max(archState.highestUnlockedStep, nextStep);
-                    goToBuildStep(nextStep);
-                }
+                commitAndAdvance(e);
             }
         });
 
+        if (formEl) {
+            formEl.addEventListener('submit', commitAndAdvance);
+        }
+
         if (wallBtn) {
-            wallBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                clearTimeout(debounceTimer);
-                const ok = applyLeftRightWallInternal(which, wallInput.value, getMat(), true);
-                if (ok && nextStep) {
-                    archState.highestUnlockedStep = Math.max(archState.highestUnlockedStep, nextStep);
-                    goToBuildStep(nextStep);
-                }
-            });
+            wallBtn.addEventListener('click', commitAndAdvance);
         }
     };
 
     wireLeftRightWall('left', 5);
-    wireLeftRightWall('right', null);
+    wireLeftRightWall('right', 6);
 
     document.querySelectorAll('[data-left-wall-material]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
